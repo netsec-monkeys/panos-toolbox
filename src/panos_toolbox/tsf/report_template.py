@@ -7,6 +7,7 @@ The credits box (__CREDITS__) comes from panos_toolbox.common.credits.
 """
 
 from panos_toolbox.common.credits import CREDITS_CSS, CREDITS_HTML, CREDITS_PLACEHOLDER
+from panos_toolbox.common.report_widgets import JS_WIDGETS, WIDGETS_CSS
 
 # Document start and opening of the style element.
 TEMPLATE_HEAD = r'''<!doctype html>
@@ -143,7 +144,32 @@ summary{cursor:pointer}
 .legsq{display:inline-block;width:14px;height:4px;margin:0 4px 2px 12px}
 .isys td,.isys th{cursor:default;position:static;text-align:left}
 .devinfo{width:auto;margin:0 0 12px}
+/* Dataplane Analysis tab: the sticky toolbar needs a panel that does not clip; wide content scrolls inside each box. */
+#p-chart{overflow-x:visible}
+.subpanel{margin:0 0 18px;border-top:1px solid var(--line);padding-top:10px}
+.subpanel .leg{max-height:96px;overflow:auto}
+.dpbar .picked .pk{cursor:pointer}
 '''
+
+# One chart panel per metric: (panel id, help section id, title).
+METRIC_PANELS = (
+    ('kbps', 'mkbps', 'Throughput'), ('sess', 'msess', 'Allocated sessions'),
+    ('hpkt', 'mhpkt', 'Packet buffer &amp; descriptors'), ('pps', 'mpps', 'Packet rate'),
+    ('cps', 'mcps', 'New connections'), ('util', 'mutil', 'Session table utilization'),
+    ('hcore_s', 'mcores', 'Busiest core (per-second)'), ('hcore_mm', 'mcorem', 'Busiest core (per-minute max)'),
+    ('pc_s', 'mpcs', 'CPU per core (per-second)'), ('pc_mm', 'mpcmm', 'CPU per core (per-minute max)'),
+    ('pc_ma', 'mpcma', 'CPU per core (per-minute avg)'))
+
+
+def _metric_panel(key, hid, title):
+    return (f'<div class="subpanel" id="dpbox-{key}" style="display:none">\n'
+            f'  <div class="sechead"><h3>{title}</h3>__HB_{hid}__</div>__HP_{hid}__\n'
+            '  <div class="bar"><label class="dpsel" style="display:none">DP <select></select></label><div class="leg"></div>\n'
+            '    <span class="corebtns" style="display:none"><button type="button" class="all">All</button> '
+            '<button type="button" class="none">None</button></span></div>\n'
+            f'  <div class="cw"><svg role="img" aria-label="{title} over time"></svg><div class="tip"></div></div>\n'
+            '  <table class="stats"></table>\n</div>\n')
+
 
 # Markup: closing head, header, tabs bar, tab panels.
 TEMPLATE_BODY = r'''</style>
@@ -160,10 +186,9 @@ __CREDITS__
 <details id="warn" style="display:none;margin:0 0 16px"><summary id="warnsum"></summary><ul id="warnlist"></ul></details>
 
 <div class="tabs" id="tabs" role="tablist" aria-label="Report sections">
-  <button type="button" role="tab" id="tab-chart" aria-controls="p-chart" aria-selected="true">Dataplane</button>
+  <button type="button" role="tab" id="tab-chart" aria-controls="p-chart" aria-selected="true">Dataplane Analysis</button>
   <button type="button" role="tab" id="tab-mp" aria-controls="p-mp" aria-selected="false" tabindex="-1" style="display:none">Management plane</button>
   <button type="button" role="tab" id="tab-sys" aria-controls="p-sys" aria-selected="false" tabindex="-1" style="display:none">System health</button>
-  <button type="button" role="tab" id="tab-cpu" aria-controls="p-cpu" aria-selected="false" tabindex="-1" style="display:none">CPU load by group</button>
   <button type="button" role="tab" id="tab-pow" aria-controls="p-pow" aria-selected="false" tabindex="-1" style="display:none">POW performance</button>
   <button type="button" role="tab" id="tab-ifc" aria-controls="p-ifc" aria-selected="false" tabindex="-1" style="display:none">Interface Errors</button>
   <button type="button" role="tab" id="tab-cov" aria-controls="p-cov" aria-selected="false" tabindex="-1" style="display:none">Source coverage</button>
@@ -179,21 +204,30 @@ __CREDITS__
   <div class="sechead" style="margin-top:12px"><h3>Findings</h3>__HB_dphflags__</div>__HP_dphflags__
   <ul class="banner" id="dphbanner"></ul>
   </div>
-  <div id="tpsec">
-  <div class="sechead"><h2>Dataplane throughput</h2>__HB_chart__</div>__HP_chart__
-  <div class="bar">
-    <label>Metric <select id="metric"></select></label>
-    <label id="hdpwrap" style="display:none">DP <select id="hdp"></select></label>
-    <div class="leg" id="leg"></div>
-    <span id="corebtns" style="display:none"><button id="call" type="button">All</button> <button id="cnone" type="button">None</button></span>
-    <button id="reset" type="button">Reset zoom</button>
+  <div id="dpa">
+  <div class="sechead" style="margin-top:18px"><h2>Dataplane analysis</h2>__HB_chart__</div>__HP_chart__
+  <div class="dpbar">
+    <div class="bar" style="margin:0">
+      <button id="dpreset" type="button">Reset zoom</button>
+      <label><input type="checkbox" id="dpmarks"> finding markers (<span id="dpnmarks">0</span>)</label>
+      <label><input type="checkbox" id="dpcommits"> commit markers (<span id="dpncommits">0</span>)</label>
+      <button id="dplayout" type="button">Reset layout</button>
+      <span class="hint" id="dpzoom"></span>
+    </div>
+    <div class="bar" style="margin:4px 0 0" id="dphidden"></div>
   </div>
-  <div class="cw" id="chartwrap"><svg id="chart" role="img" aria-label="Metrics over time chart"></svg><div class="tip" id="tip"></div></div>
-  <p class="hint">Drag on the chart to zoom into a range; the range also applies to the other charts and to the table.</p>
-  <table class="stats" id="stats"></table>
+  <div class="subpanel" id="dpcorr">
+  <div class="sechead"><h3>Correlation</h3>__HB_dpcorr__</div>__HP_dpcorr__
+  <div class="bar"><label>Scale <select id="dpscale"><option value="relative">Each series as % of its max</option><option value="absolute">Percent metrics on 0-100, others as % of max</option></select></label></div>
+  <div id="dppicker"></div>
+  <div class="leg" id="dpleg"></div>
+  <div class="cw" id="corrwrap"><svg id="corrchart" role="img" aria-label="Correlation of the selected metrics over time"></svg><div class="tip" id="corrtip"></div></div>
+  <table class="stats" id="corrstats"></table>
   </div>
-  <div class="sep" id="pcsec" style="display:none">
-  <div class="sechead"><h2>CPU per core (heatmap)</h2>__HB_dphcores__</div>__HP_dphcores__
+  <div class="dpgrid" id="dpgrid">
+__METRIC_PANELS__  <div class="subpanel" id="dpbox-heat" style="display:none">
+  <div id="pcsec">
+  <div class="sechead"><h3>CPU per core (heatmap)</h3>__HB_dphcores__</div>__HP_dphcores__
   <div class="bar">
     <label>Source <select id="hmsrc"></select></label>
     <span class="hint" id="pcinfo"></span>
@@ -208,7 +242,19 @@ __CREDITS__
   <p class="hint" id="pcmore"></p>
   </details>
   </div>
-  <div class="sep">
+  </div>
+  <div class="subpanel" id="dpbox-groups" style="display:none">
+  <div class="sechead"><h3>CPU load by group</h3>__HB_cpu__</div>__HP_cpu__
+  <div class="bar">
+    <label>DP <select id="gdp"></select></label>
+    <button id="gall" type="button">All</button>
+    <button id="gnone" type="button">None</button>
+  </div>
+  <div class="leg" id="gleg" style="margin-bottom:10px"></div>
+  <div class="cw" id="gwrap"><svg id="gchart" role="img" aria-label="CPU load by group over time"></svg><div class="tip" id="gtip"></div></div>
+  <table class="stats" id="gstats"></table>
+  </div>
+  <div class="subpanel" id="dpbox-table" style="display:none">
   <div class="sechead"><h3>Samples table</h3>__HB_table__</div>__HP_table__
   <div class="bar">
     <label>DP <select id="fdp"></select></label>
@@ -222,6 +268,8 @@ __CREDITS__
   </div>
   <div class="scroll"><table id="tbl"></table></div>
   <p class="hint" id="more"></p>
+  </div>
+  </div>
   </div>
 </section>
 
@@ -241,7 +289,7 @@ __CREDITS__
   <table class="stats" id="mpstats"></table></div>
   <div class="sep"><div class="sechead"><h2>Processes</h2>__HB_mpprocs__</div>__HP_mpprocs__
   <div class="bar"><label>Show <select id="mpview"></select></label><span class="hint" id="mpcount"></span></div>
-  <details id="mpproctab" open><summary>Process table</summary>
+  <details id="mpproctab"><summary>Process table</summary>
   <div class="scroll"><table class="stats dphs" id="mpprocs"></table></div></details></div>
 </section>
 
@@ -253,19 +301,6 @@ __CREDITS__
   <ul class="banner" id="sysbanner"></ul>
   <div class="sep"><div class="sechead"><h2>Details</h2>__HB_sysdetail__</div>__HP_sysdetail__
   <div id="sysdetails"></div></div>
-</section>
-
-<section class="panel" id="p-cpu" role="tabpanel" aria-labelledby="tab-cpu" hidden>
-  <div class="sechead"><h2>CPU load by group</h2>__HB_cpu__</div>__HP_cpu__
-  <div class="bar">
-    <label>DP <select id="gdp"></select></label>
-    <button id="greset" type="button">Reset zoom</button>
-    <button id="gall" type="button">All</button>
-    <button id="gnone" type="button">None</button>
-  </div>
-  <div class="leg" id="gleg" style="margin-bottom:10px"></div>
-  <div class="cw" id="gwrap"><svg id="gchart" role="img" aria-label="CPU load by group over time"></svg><div class="tip" id="gtip"></div></div>
-  <table class="stats" id="gstats"></table>
 </section>
 
 <section class="panel" id="p-pow" role="tabpanel" aria-labelledby="tab-pow" hidden>
@@ -338,6 +373,8 @@ __CREDITS__
 
 '''
 
+TEMPLATE_BODY = TEMPLATE_BODY.replace('__METRIC_PANELS__', ''.join(_metric_panel(*p) for p in METRIC_PANELS))
+
 # Shared glossary tooltip (counter, group and function names, column headers) and the
 # collapsible per-section help buttons.
 JS_GL = r'''// ===== shared: glossary tooltips and per-section help =====
@@ -400,7 +437,7 @@ function glName(name, tag){ const s = document.createElement(tag || 'span'); s.t
 })();
 '''
 
-# Script start, data, dataplane throughput chart and table, CPU by group, CSV export.
+# Script start, data, chart engine, metric panels, CPU by group, samples table, CSV export.
 _JS_CORE = r'''<script>
 const D = __DATA__;
 const $ = s => document.querySelector(s);
@@ -435,7 +472,7 @@ const colors = {}; SERIES.forEach((s,i)=>colors[s]=PALETTE[i%PALETTE.length]);
 const hasG = D.groups.length>0;
 const hasSamples = D.samples.length>0;
 const GCOL = D.groups.map((_,i)=>'hsl('+Math.round(i*360/D.groups.length)+',62%,40%)');
-const state = {metric:'kbps', hidden:new Set(), range:[null,null], sort:{k:'t',dir:1}, dp:'', q:'', all:false, showG:false, showH:false, hdp:null, hiddenCores:new Set(), hiddenPkt:new Set()};
+const state = {range:[null,null], sort:{k:'t',dir:1}, dp:'', q:'', all:false, showG:false, showH:false};
 const gs = {dp:null, hidden:new Set()};
 const maxOf = a => a.reduce((m,v)=>v>m?v:m,-Infinity);
 const minOf = a => a.reduce((m,v)=>v<m?v:m,Infinity);
@@ -646,12 +683,43 @@ const HAVAIL = HD ? dphAvail(HD, HDPS) : [];
 // Chart height follows the window height: 360px (the 1080p size) up to 720px on 4K.
 // The width comes from the container, so the viewBox ratio gives the drawn height.
 const chartH = () => Math.round(Math.min(720, Math.max(360, 0.38*window.innerHeight)));
+const panelH = () => Math.round(Math.min(520, Math.max(280, 0.29*window.innerHeight)));
+// Time markers of findings and commits (filled by the Dataplane Analysis tab): {t, kind:'finding'|'commit', level, label}.
+const marks = {list:[], findings:true, commits:true};
+const MARK_COL = {crit:'#b42318', warn:'#b7791f', info:'#5d6b7a', commit:'#1f6f8b'};
+const shownMarks = () => marks.list.filter(m=>m.kind==='commit' ? marks.commits : marks.findings);
+function drawMarks(svg, X, x0, x1, y0, h){
+  shownMarks().forEach(m=>{
+    if(m.t<x0 || m.t>x1) return; const x = X(m.t), c = MARK_COL[m.kind==='commit' ? 'commit' : m.level] || MARK_COL.info;
+    const l = document.createElementNS(NS, 'line'); [['x1',x],['x2',x],['y1',y0],['y2',y0+h],['stroke',c],['stroke-width',1],['stroke-dasharray','2 3'],['class','mark']].forEach(a=>l.setAttribute(a[0], a[1]));
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', 'M'+(x-4)+','+(y0-7)+'h8l-4,7z'); p.setAttribute('fill', c);
+    svg.append(l, p);
+  });
+}
+const markLines = (t, tol) => shownMarks().filter(m=>Math.abs(m.t-t)<=tol).slice(0, 6).map(m=>({text:'\u25BC '+m.label+' ('+iso(m.t).slice(11)+')'}));
+// One time cursor for all the charts: each chart registers how to move its own line.
+const CURSORS = new Map();
+function showCursor(t, src){ CURSORS.forEach((move, svg)=>{ if(!svg.isConnected) CURSORS.delete(svg); else if(svg!==src) move(t); }); }
+// Tooltip content as text nodes: rows are {text, color}.
+function fillTip(tip, rows){
+  tip.replaceChildren(...rows.map(r=>{ const d = document.createElement('div');
+    if(r.color){ const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = r.color; d.append(sw, ' '); }
+    d.append(r.text); return d; }));
+}
+function nearestPoint(d, t){
+  let lo = 0, hi = d.length-1; if(hi<0) return null;
+  while(lo<hi){ const m = (lo+hi)>>1; if(d[m].t<t) lo = m+1; else hi = m; }
+  let best = null;
+  for(let i=lo; i<d.length; i++) if(isNum(d[i].v)){ best = d[i]; break; }
+  for(let i=lo-1; i>=0; i--) if(isNum(d[i].v)){ if(!best || t-d[i].t<Math.abs(best.t-t)) best = d[i]; break; }
+  return best;
+}
 function makeChart(svg, tip, wrap){
   let view=null;
   const el=(n,a)=>{const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); svg.appendChild(e); return e;};
   const niceMax=v=>{ if(v<=0) return 1; const p=Math.pow(10,Math.floor(Math.log10(v))), n=v/p; return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p; };
   function draw(series,o){
-    const W=Math.max(480,wrap.clientWidth), H=chartH(), L=70,R=o.R||16,T=12,B=34, u=o.u;
+    const W=Math.max(480,wrap.clientWidth), H=o.h||chartH(), L=70,R=o.R||16,T=12,B=34, u=o.u;
     svg.setAttribute('viewBox','0 0 '+W+' '+H); svg.replaceChildren();
     const all=series.flatMap(s=>realPts(s.d).map(p=>p.v));
     const x0=state.range[0]!==null?state.range[0]:(o.t0!==undefined?o.t0:TMIN), x1=state.range[1]!==null?state.range[1]:(o.t1!==undefined?o.t1:TMAX);
@@ -678,45 +746,57 @@ function makeChart(svg, tip, wrap){
       const real=realPts(s.d); if(!real.length) return;
       const runs=chartRuns(s.d,x0,x1,W-L-R);
       const dd=runs.map(r=>r.length>1?r.map((p,i)=>(i?'L':'M')+X(p.t).toFixed(1)+','+Y(p.v).toFixed(1)).join(''):'').join('');
-      if(dd) el('path',{d:dd,fill:'none',stroke:s.color,'stroke-width':s.w||1.6,'stroke-linejoin':'round'});
+      if(dd){ const path=el('path',{d:dd,fill:'none',stroke:s.color,'stroke-width':s.w||1.6,'stroke-linejoin':'round'}); if(s.dash) path.setAttribute('stroke-dasharray',s.dash); }
       // isolated samples (both neighbours missing or too far) have no line: draw them as dots; short series get a dot per sample
       if(real.length<=80) real.forEach(p=>el('circle',{cx:X(p.t),cy:Y(p.v),r:2.6,fill:s.color}));
-      else runs.forEach(r=>{ if(r.length===1) el('circle',{cx:X(r[0].t),cy:Y(r[0].v),r:2.2,fill:s.color}); });
+      // a run narrower than a few pixels (15 s of per-second values on a long range) is hard to see: a dot at its highest value
+      else runs.forEach(r=>{ if(r.length && X(r[r.length-1].t)-X(r[0].t)<3){ const top=r.reduce((a,p)=>p.v>a.v?p:a); el('circle',{cx:X(top.t),cy:Y(top.v),r:2.2,fill:s.color}); } });
     });
     if(!all.length){ const t=el('text',{x:W/2,y:H/2,'text-anchor':'middle',fill:'#5d6b7a'}); t.textContent='No data to display'; }
     view.sel=el('rect',{y:T,height:H-T-B,fill:'rgba(31,111,139,.15)',stroke:'#1f6f8b',display:'none'});
-    view.cur=el('line',{y1:T,y2:H-B,stroke:'#8a95a1','stroke-dasharray':'3 3',display:'none'});
+    view.cur=el('line',{y1:T,y2:H-B,stroke:'#8a95a1','stroke-dasharray':'3 3',display:'none',class:'cursor'});
+    if(o.markers) drawMarks(svg,X,x0,x1,T,H-T-B);
+    CURSORS.set(svg, t=>{ if(t===null||t<view.x0||t>view.x1){ view.cur.setAttribute('display','none'); return; }
+      const x=view.X(t); view.cur.setAttribute('x1',x); view.cur.setAttribute('x2',x); view.cur.setAttribute('display',''); });
+    svg.append(view.cur);
     const h=el('rect',{x:L,y:T,width:W-L-R,height:H-T-B,fill:'transparent'});
-    bind(h,series);
+    bind(h,series,o);
   }
-  function bind(h,series){
+  function bind(h,series,o){
     let drag=null;
     const px=e=>{const r=svg.getBoundingClientRect(); return (e.clientX-r.left)*view.W/r.width;};
     const tOf=x=>view.x0+(x-view.L)/(view.W-view.L-view.R)*(view.x1-view.x0);
+    // o.nearest: series with their own timestamps, each shows its sample closest to the pointer (within a tolerance)
+    const tol=o.nearest ? series.map(s=>Math.max(1.5*medianInterval(s.d.map(p=>p.t), s.d.map(p=>p.v)), (view.x1-view.x0)/200)) : null;
     h.onpointerdown=e=>{drag=px(e); h.setPointerCapture(e.pointerId);};
     h.onpointermove=e=>{
       const x=px(e);
       if(drag!==null){ view.sel.setAttribute('display',''); view.sel.setAttribute('x',Math.min(drag,x)); view.sel.setAttribute('width',Math.abs(x-drag)); tip.style.display='none'; return; }
       const t=tOf(x); let best=null,bd=Infinity;
-      series.forEach(s=>s.d.forEach(p=>{if(!isNum(p.v)) return; const d=Math.abs(p.t-t); if(d<bd){bd=d;best=p.t;}}));
+      if(o.nearest) best=Math.round(t);
+      else series.forEach(s=>s.d.forEach(p=>{if(!isNum(p.v)) return; const d=Math.abs(p.t-t); if(d<bd){bd=d;best=p.t;}}));
       if(best===null){tip.style.display='none'; return;}
       const cx=view.X(best); view.cur.setAttribute('x1',cx); view.cur.setAttribute('x2',cx); view.cur.setAttribute('display','');
-      const ents=[]; series.forEach(s=>{const p=s.d.find(z=>z.t===best&&isNum(z.v)); if(p) ents.push({s,p});});
-      const shown=ents.length>12?ents.slice().sort((a,b)=>b.p.v-a.p.v).slice(0,12):ents;   // many series (cores): the 12 highest
-      const rows=shown.map(e=>'<div><span class="sw" style="background:'+e.s.color+'"></span> '+e.s.name+': '+fmt(e.p.v,view.u.div)+' '+view.u.unit+'</div>').join('')+(ents.length>shown.length?'<div>+'+(ents.length-shown.length)+' more (lower values)</div>':'');
-      tip.innerHTML='<div>'+iso(best)+' UTC</div>'+rows; tip.style.display='block';
-      const r=svg.getBoundingClientRect(); let left=(cx/view.W)*r.width+12; if(left>r.width-190) left-=210;
+      showCursor(best, svg);
+      const ents=[]; series.forEach((s,k)=>{ const p=o.nearest ? nearestPoint(s.d,best) : s.d.find(z=>z.t===best&&isNum(z.v)); if(p && (!o.nearest || Math.abs(p.t-best)<=tol[k])) ents.push({s,p}); });
+      const max=o.nearest?24:12;
+      const shown=ents.length>max?ents.slice().sort((a,b)=>b.p.v-a.p.v).slice(0,max):ents;   // many series (cores): the highest
+      const rows=[{text:iso(best)+' UTC'}].concat(shown.map(e=>({color:e.s.color, text:(e.s.short||e.s.name)+': '+(e.s.u ? fmt(e.p.raw,e.s.u.div)+' '+e.s.u.unit : fmt(e.p.v,view.u.div)+' '+view.u.unit)+(Math.abs(e.p.t-best)>=1000?'  ('+iso(e.p.t).slice(11)+')':'')})));
+      if(ents.length>shown.length) rows.push({text:'+'+(ents.length-shown.length)+' more (lower values)'});
+      if(o.markers) rows.push(...markLines(best, (view.x1-view.x0)*5/(view.W-view.L-view.R)));
+      fillTip(tip,rows); tip.style.display='block';
+      const r=svg.getBoundingClientRect(), tw=tip.offsetWidth; let left=(cx/view.W)*r.width+12; if(left+tw>r.width) left=Math.max(0,left-tw-24);
       tip.style.left=left+'px'; tip.style.top='12px';
     };
-    h.onpointerleave=()=>{ if(drag===null){tip.style.display='none'; view.cur.setAttribute('display','none');} };
+    h.onpointerleave=()=>{ if(drag===null){tip.style.display='none'; view.cur.setAttribute('display','none'); showCursor(null,svg);} };
     h.onpointerup=e=>{
       if(drag===null) return; const x=px(e), a=drag; drag=null;
       if(Math.abs(x-a)>6) setRange(Math.round(tOf(Math.min(a,x))),Math.round(tOf(Math.max(a,x)))); else view.sel.setAttribute('display','none');
     };
+    h.ondblclick=()=>setRange(null,null);
   }
   return {draw, view:()=>view};
 }
-const chart=makeChart($('#chart'),$('#tip'),$('#chartwrap'));
 const gchart=hasG?makeChart($('#gchart'),$('#gtip'),$('#gwrap')):null;
 
 function statsTable(t, series, u){
@@ -724,18 +804,15 @@ function statsTable(t, series, u){
   const hd=t.createTHead().insertRow(); ['Series','Samples','Min','Avg','Max','Time of maximum (UTC)'].forEach(h=>{const c=document.createElement('th'); c.textContent=h; hd.appendChild(c);});
   const tb=t.createTBody();
   series.forEach(s=>{
-    const real=realPts(s.d); if(!real.length) return;   // all real samples, never the reduced ones
+    const real=realPts(s.raw||s.d), su=s.u||u; if(!real.length) return;   // all real samples, never the reduced ones
     const v=real.map(p=>p.v), mx=maxOf(v), at=real.find(p=>p.v===mx).t;
-    const r=tb.insertRow(); [s.name,real.length,fmt(minOf(v),u.div)+' '+u.unit,fmt(v.reduce((a,b)=>a+b,0)/v.length,u.div)+' '+u.unit,fmt(mx,u.div)+' '+u.unit,iso(at)].forEach(x=>{r.insertCell().textContent=x;});
+    const r=tb.insertRow(); [s.short||s.name,real.length,fmt(minOf(v),su.div)+' '+su.unit,fmt(v.reduce((a,b)=>a+b,0)/v.length,su.div)+' '+su.unit,fmt(mx,su.div)+' '+su.unit,iso(at)].forEach(x=>{r.insertCell().textContent=x;});
   });
 }
 
-// grafico principale
-const visibleSeries=()=>SERIES.filter(s=>!state.hidden.has(s));
-const isCoreMetric=()=>METRICS[state.metric].h==='core';
-const isPktMetric=()=>METRICS[state.metric].h==='pkt';
-const usesHealth=()=>!!METRICS[state.metric].h || (state.metric==='util' && HAVAIL.includes('util'));
-// Health grids and series are built once per DP and kept (a metric switch only filters them by the zoom range).
+// metric charts: one panel per metric, all over the same time window
+const usesHealth=m=>!!METRICS[m].h || (m==='util' && HAVAIL.includes('util'));
+// Health grids and series are built once per DP and kept (a redraw only filters them by the zoom range).
 const gridMemo={}, dpMemo={};
 function coreGrid(dp, g){
   const key=dp+'#'+g; if(gridMemo[key]) return gridMemo[key];
@@ -765,49 +842,56 @@ function dpFull(name, m){
   else d=[];
   return dpMemo[key]=d;
 }
-function coreSeriesList(){
-  const dp=state.hdp; if(!dp || !HD || !HD.by_dp[dp]) return [];
-  const ids=DH.cores[dp].ids, g=coreGrid(dp, METRICS[state.metric].g), out=[];
+// Whole-period points of a metric for one DP series.
+function metricPoints(name, m){
+  if(usesHealth(m)) return dpFull(name,m);
+  return D.samples.filter(x=>x.dp===name).map(x=>({t:x.t,v:isNum(x[m])?x[m]:null}));   // a missing value stays as null (breaks the line)
+}
+function coreSeriesList(m, p){
+  const dp=p.dp; if(!dp || !HD || !HD.by_dp[dp]) return [];
+  const ids=DH.cores[dp].ids, g=coreGrid(dp, METRICS[m].g), out=[];
   ids.forEach((id,k)=>{
-    const name='core '+id; if(state.hiddenCores.has(name)) return;
+    const name='core '+id; if(p.hidden.has(name)) return;
     const d=[]; for(let i=0;i<g.t.length;i++){ const t=g.t[i]; if(inRange(t)) d.push({t, v:g.cols[k][i]}); }
     out.push({name, color:coreColor(k), w:1.2, d});
   });
   return out;
 }
-// The kinds of the combined packet metric that have data for the selected DP, with their whole-period points.
-function pktAvail(){
-  const dp=state.hdp; if(!dp || !HD || !HD.by_dp[dp]) return [];
+// The kinds of the combined packet metric that have data for a DP.
+function pktAvail(dp){
+  if(!dp || !HD || !HD.by_dp[dp]) return [];
   return pktKinds(m=>dpFull(dp,m)).map(k=>({key:k[0], name:k[1], color:k[2]}));
 }
-function pktSeriesList(){
-  return pktAvail().filter(k=>!state.hiddenPkt.has(k.name)).map(k=>({name:k.name, color:k.color, w:1.6, d:dpFull(state.hdp,k.key).filter(p=>inRange(p.t))}));
+function mainSeries(m, p){
+  const h=METRICS[m].h;
+  if(h==='core') return coreSeriesList(m,p);
+  if(h==='pkt') return pktAvail(p.dp).filter(k=>!p.hidden.has(k.name)).map(k=>({name:k.name, color:k.color, w:1.6, d:dpFull(p.dp,k.key).filter(x=>inRange(x.t))}));
+  return SERIES.filter(s=>!p.hidden.has(s)).map(s=>({name:s,color:colors[s],w:s==='ALL'?2.2:1.6,d:metricPoints(s,m).filter(x=>inRange(x.t))}));
 }
-function mainSeries(){
-  if(isCoreMetric()) return coreSeriesList();
-  if(isPktMetric()) return pktSeriesList();
-  if(usesHealth()) return visibleSeries().map(s=>({name:s,color:colors[s],w:s==='ALL'?2.2:1.6,d:dpFull(s,state.metric).filter(p=>inRange(p.t))}));
-  return visibleSeries().map(s=>({name:s,color:colors[s],w:s==='ALL'?2.2:1.6,
-    d:D.samples.filter(x=>x.dp===s&&inRange(x.t)).map(x=>({t:x.t,v:isNum(x[state.metric])?x[state.metric]:null}))}));   // a missing value stays in d as null (breaks the line)
-}
-function mainUnit(ser){
+function mainUnit(m, ser){
   const vals=ser.flatMap(s=>realPts(s.d).map(p=>p.v));
-  return state.metric==='kbps'?scaleFor(vals):{div:1,unit:METRICS[state.metric].unit};
+  return m==='kbps'?scaleFor(vals):{div:1,unit:METRICS[m].unit};
 }
-// Time extent of a health metric over the whole period (the reconstructed times reach back before the first capture).
-function healthExtent(){
-  let lo=Infinity, hi=-Infinity;
-  const take = d => { if(d.length){ lo=Math.min(lo,d[0].t); hi=Math.max(hi,d[d.length-1].t); } };
-  if(isCoreMetric()){ const dp=state.hdp; if(dp && HD && HD.by_dp[dp]) take(coreGrid(dp, METRICS[state.metric].g).t.map(t=>({t}))); }
-  else if(isPktMetric()) pktAvail().forEach(k=>take(dpFull(state.hdp,k.key)));
-  else SERIES.filter(x=>x!=='ALL').forEach(x=>take(dpFull(x,state.metric)));
-  return lo<=hi ? [lo,hi] : null;
+// The time window of the tab: every dataplane sample and every reconstructed time of the health tables.
+let domainMemo=null;
+function dpDomain(){
+  if(domainMemo) return domainMemo;
+  let lo=TMIN, hi=TMAX;
+  const take = ts => { if(ts.length){ lo=Math.min(lo,ts[0]); hi=Math.max(hi,ts[ts.length-1]); } };
+  HDPS.forEach(dp=>{ take(DH.series[dp].t); ['s','mm','ma'].forEach(g=>take(coreGrid(dp,g).t)); take(dpFull(dp,'hpb_avg').map(p=>p.t)); });
+  return domainMemo=[lo,hi];
 }
-function drawMain(){
-  const ser=mainSeries(), u=mainUnit(ser), o={label:METRICS[state.metric].label,u};
-  if(HD && hmShown()) o.R=hmRight();   // same plot width as the CPU per core heatmap below
-  if(usesHealth()){ o.cap=100; const e=healthExtent(); if(e){ o.t0=e[0]; o.t1=e[1]; } }
-  chart.draw(ser,o); statsTable($('#stats'),ser,u);
+// Options shared by the charts of the tab (same plot width as the CPU per core heatmap when there is one).
+function dpOpts(o){
+  const d=dpDomain(); Object.assign(o, {t0:d[0], t1:d[1], markers:true});
+  if(HD && hmShown()) o.R=hmRight();
+  return o;
+}
+const mpanels={};
+function drawMetric(m){
+  const p=mpanels[m], ser=mainSeries(m,p), u=mainUnit(m,ser), o=dpOpts({label:METRICS[m].label,u,h:panelH()});
+  if(METRICS[m].unit==='%' || usesHealth(m)) o.cap=100;
+  p.chart.draw(ser,o); statsTable(p.stats,ser,u);
 }
 
 // CPU by group chart
@@ -818,14 +902,14 @@ function groupSeries(){
 function drawGroups(){
   if(!hasG) return;
   const ser=groupSeries(), u={div:1,unit:'%'};
-  gchart.draw(ser,{label:'CPU load',u,cap:100}); statsTable($('#gstats'),ser,u);
+  gchart.draw(ser,dpOpts({label:'CPU load',u,cap:100,h:panelH()})); statsTable($('#gstats'),ser,u);
 }
 
 let activeTab='chart';
-function renderActive(){ if(activeTab==='chart'){ drawMain(); renderTable(); renderCoreTable(); } else if(activeTab==='cpu') drawGroups();  else if(activeTab==='mp' && hasMp) renderMp(); else if(activeTab==='sys' && hasSys) renderSys(); else if(activeTab==='pow' && hasPow) renderPow(); else if(activeTab==='ifc' && hasIfc) renderIfc(); }
+function renderActive(){ if(activeTab==='chart') drawDataplane(); else if(activeTab==='mp' && hasMp) renderMp(); else if(activeTab==='sys' && hasSys) renderSys(); else if(activeTab==='pow' && hasPow) renderPow(); else if(activeTab==='ifc' && hasIfc) renderIfc(); }
 function showTab(n){
   activeTab=n;
-  ['chart','cpu','mp','sys','pow','ifc','cov'].forEach(k=>{ const tab=$('#tab-'+k), pan=$('#p-'+k); tab.setAttribute('aria-selected',String(k===n)); tab.tabIndex=k===n?0:-1; pan.hidden=k!==n; });
+  ['chart','mp','sys','pow','ifc','cov'].forEach(k=>{ const tab=$('#tab-'+k), pan=$('#p-'+k); tab.setAttribute('aria-selected',String(k===n)); tab.tabIndex=k===n?0:-1; pan.hidden=k!==n; });
   renderActive();   // charts are drawn only when the panel is visible (the real width is needed)
 }
 function refresh(){ renderActive(); }
@@ -836,46 +920,46 @@ function setRange(a,b,fromInput){
 }
 
 // controlli
-const msel=$('#metric');
-Object.keys(METRICS).filter(hasMetric).forEach(k=>{const o=document.createElement('option'); o.value=k; o.textContent=METRICS[k].label; msel.appendChild(o);});
-if(msel.options.length && !hasMetric(state.metric)) state.metric=msel.options[0].value;
-msel.value=state.metric;
-HDPS.forEach(v=>{const o=document.createElement('option'); o.value=v; o.textContent=v; $('#hdp').appendChild(o);});
-state.hdp=HDPS[0]||null;
-// Legend: one entry per DP series, or (CPU per core metrics) one per core of the selected DP with All/None.
-let coreBoxes=[];
-function buildLegend(){
-  const host=$('#leg'); host.replaceChildren(); coreBoxes=[];
-  if(isCoreMetric() && state.hdp && HD && HD.by_dp[state.hdp]) DH.cores[state.hdp].ids.forEach((id,k)=>coreBoxes.push(legendItem(host,'core '+id,coreColor(k),state.hiddenCores,drawMain)));
-  else if(isPktMetric()) pktAvail().forEach(k=>legendItem(host,k.name,k.color,state.hiddenPkt,drawMain));
-  else if(!isCoreMetric()) SERIES.forEach(s=>legendItem(host,s,colors[s],state.hidden,drawMain));
+// Legend of one metric panel: one entry per DP series, per packet kind, or per core of the selected DP with All/None.
+function buildLegend(m){
+  const p=mpanels[m], h=METRICS[m].h; p.leg.replaceChildren(); p.boxes=[];
+  const redraw=()=>drawMetric(m);
+  if(h==='core'){ if(p.dp) DH.cores[p.dp].ids.forEach((id,k)=>p.boxes.push(legendItem(p.leg,'core '+id,coreColor(k),p.hidden,redraw))); }
+  else if(h==='pkt') pktAvail(p.dp).forEach(k=>legendItem(p.leg,k.name,k.color,p.hidden,redraw));
+  else SERIES.forEach(s=>legendItem(p.leg,s,colors[s],p.hidden,redraw));
 }
-function syncMetricUi(){
-  const core=isCoreMetric();
-  $('#hdpwrap').style.display=(core||isPktMetric())&&HDPS.length>1?'':'none';
-  $('#corebtns').style.display=core?'':'none';
-  buildLegend();
+function initMetricPanel(m){
+  const box=$('#dpbox-'+m), q=sel=>box.querySelector(sel), h=METRICS[m].h;
+  const p=mpanels[m]={chart:makeChart(q('svg'),q('.tip'),q('.cw')), stats:q('table'), leg:q('.leg'), hidden:new Set(), boxes:[],
+    dp:HDPS.find(dp=>h==='pkt' ? pktAvail(dp).length>0 : h==='core' ? coreGrid(dp,METRICS[m].g).cols.some(hasReal) : true)||HDPS[0]||null};
+  if(h==='core' || h==='pkt'){
+    const sel=q('.dpsel select');
+    HDPS.forEach(v=>{const o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o);});
+    if(p.dp) sel.value=p.dp;
+    q('.dpsel').style.display=HDPS.length>1?'':'none';
+    sel.onchange=()=>{p.dp=sel.value; buildLegend(m); drawMetric(m);};
+  }
+  if(h==='core'){
+    q('.corebtns').style.display='';
+    q('.corebtns .all').onclick=()=>{p.hidden.clear(); p.boxes.forEach(b=>b.checked=true); drawMetric(m);};
+    q('.corebtns .none').onclick=()=>{ if(p.dp) DH.cores[p.dp].ids.forEach(id=>p.hidden.add('core '+id)); p.boxes.forEach(b=>b.checked=false); drawMetric(m);};
+  }
+  buildLegend(m);
 }
-msel.onchange=()=>{state.metric=msel.value; syncMetricUi(); drawMain();};
-$('#hdp').onchange=()=>{state.hdp=$('#hdp').value; buildLegend(); drawMain();};
-$('#call').onclick=()=>{state.hiddenCores.clear(); coreBoxes.forEach(b=>b.checked=true); drawMain();};
-$('#cnone').onclick=()=>{ if(state.hdp&&HD) DH.cores[state.hdp].ids.forEach(id=>state.hiddenCores.add('core '+id)); coreBoxes.forEach(b=>b.checked=false); drawMain();};
 const fdp=$('#fdp');
 [''].concat(SERIES).forEach(v=>{const o=document.createElement('option'); o.value=v; o.textContent=v||'All'; fdp.appendChild(o);});
-fdp.onchange=()=>{state.dp=fdp.value; renderTable(); renderCoreTable();};
+fdp.onchange=()=>{state.dp=fdp.value; renderTable(); if(dpShown('heat')) renderCoreTable();};
 function legendItem(host,name,color,hiddenSet,onchange){
   const l=document.createElement('label'), c=document.createElement('input'); c.type='checkbox'; c.checked=!hiddenSet.has(name);
   c.onchange=()=>{c.checked?hiddenSet.delete(name):hiddenSet.add(name); onchange();};
   const sw=document.createElement('span'); sw.className='sw'; sw.style.background=color;
   l.append(c,sw,GL.names[name]?glName(name):document.createTextNode(name)); host.appendChild(l); return c;
 }
-syncMetricUi();
-$('#reset').onclick=()=>setRange(null,null);
 $('#q').oninput=e=>{state.q=e.target.value.toLowerCase(); renderTable();};
 $('#t0').onchange=()=>{const v=$('#t0').value; setRange(v?Date.parse(v+':00Z'):null,state.range[1],true);};
 $('#t1').onchange=()=>{const v=$('#t1').value; setRange(state.range[0],v?Date.parse(v+':59Z'):null,true);};
 if(hasG){
-  $('#tab-cpu').style.display=''; $('#gcolwrap').style.display=''; $('#greset').onclick=()=>setRange(null,null);
+  $('#gcolwrap').style.display='';
   const gdps=D.series.filter(s=>s!=='ALL'&&D.samples.some(x=>x.dp===s&&x.g));
   gs.dp=gdps[0];
   gdps.forEach(v=>{const o=document.createElement('option'); o.value=v; o.textContent=v; $('#gdp').appendChild(o);});
@@ -1323,15 +1407,14 @@ if(hasIfc){
 
 '''
 
-# Dataplane health block of the Dataplane tab (resource monitor of the panio sections: sessions, packet buffer, cores)
-JS_DPH = r'''// Dataplane health block, at the top of the Dataplane tab (summary per DP and findings). The charts and the CPU per core tables are below it.
+# Dataplane health block of the Dataplane Analysis tab (resource monitor of the panio sections: sessions, packet buffer, cores)
+JS_DPH = r'''// Dataplane health block, at the top of the Dataplane Analysis tab (summary per DP and findings). The correlation chart and the panels are below it.
 function dphWorst(dp){
   const fl = DH.findings.filter(f=>f.dp===dp);
   return fl.some(f=>f.level==='crit') ? 'crit' : (fl.some(f=>f.level==='warn') ? 'warn' : '');
 }
 function renderDphStatic(){
   $('#dphblock').style.display = '';
-  $('#tpsec').classList.add('sep');   // separates the health block from the throughput chart
   const all = DH.dps.flatMap(d=>DH.series[d].t);
   if(!hasSamples){
     $('#sub').textContent = 'Period '+iso(minOf(all))+' - '+iso(maxOf(all))+' UTC | dp-monitor files read: '+D.files+' | generated '+D.generated+' UTC';
@@ -1375,8 +1458,8 @@ if(hasDph) renderDphStatic();
 
 '''
 
-# CPU per core (Dataplane tab): one core x time heatmap and, collapsed, one lazily expanded row per capture.
-JS_PERCORE = r'''// CPU per core (Dataplane tab): a core x time heatmap and the raw tables of each capture
+# CPU per core (Dataplane Analysis tab): one core x time heatmap and, collapsed, one lazily expanded row per capture.
+JS_PERCORE = r'''// CPU per core (Dataplane Analysis tab): a core x time heatmap and the raw tables of each capture
 const pcState = {hot:false, all:false, open:new Set()};
 const dphHeat = v => isNum(v) ? 'rgba(180,35,24,'+(0.06+0.94*v/100).toFixed(2)+')' : '';
 const pcDps = () => HD ? ((state.dp && state.dp!=='ALL') ? HDPS.filter(d=>d===state.dp) : HDPS).filter(d=>DH.cores[d].ids.length) : [];
@@ -1385,7 +1468,7 @@ function heatTd(td, v, hot){
   else { td.textContent = '–'; td.title = 'Missing measurement (*)'; }
 }
 // Heatmap geometry: the left margin is the one of the line charts; the right margin is theirs (R) plus the 'peak' column (PK).
-// When the heatmap is shown the throughput chart uses the same right margin, so both plots have the same x scale.
+// When the heatmap is shown the charts of the tab use the same right margin, so all plots have the same x scale.
 const HM = {L:70, R:16, PK:46, T:12, B:34, LEG:26, BUCKET_PX:2, ROW_MIN:6, ROW_MAX:16, H_MIN:160, H_MAX:520};
 const hmRight = () => HM.R + HM.PK;
 const HM_SRC = {mm:['Per-minute max', 60000], ma:['Per-minute average', 60000], s:['Per-second', 1000]};
@@ -1400,9 +1483,8 @@ function drawHeat(host, dp, src, label){
   if(!g.t.length || !g.cols.some(hasReal)){ const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'No '+HM_SRC[src][0].toLowerCase()+' CPU data for this DP.'; host.appendChild(p); return; }
   const wrap = document.createElement('div'); wrap.className = 'cw'; const svg = document.createElementNS(NS, 'svg'), tip = document.createElement('div'); tip.className = 'tip';
   wrap.append(svg, tip); host.appendChild(wrap);
-  const W = Math.max(480, $('#chartwrap').clientWidth), L = HM.L, Rr = hmRight(), T = HM.T, B = HM.B, plotW = W-L-Rr;
-  const cv = chart.view(); let x0, x1;
-  if(cv){ x0 = cv.x0; x1 = cv.x1; } else { x0 = g.t[0]-dur; x1 = g.t[g.t.length-1]; }
+  const W = Math.max(480, host.clientWidth), L = HM.L, Rr = hmRight(), T = HM.T, B = HM.B, plotW = W-L-Rr;
+  let [x0, x1] = dpDomain();
   if(state.range[0]!==null) x0 = state.range[0]; if(state.range[1]!==null) x1 = state.range[1];
   const nb = Math.max(1, Math.floor(plotW/HM.BUCKET_PX)), bwPx = plotW/nb, span = x1-x0, bwT = span/nb;
   const rowH = Math.min(HM.ROW_MAX, Math.max(HM.ROW_MIN, Math.floor(HM.H_MAX/n))), plotH = Math.min(HM.H_MAX, Math.max(HM.H_MIN, n*rowH)), rp = plotH/n;
@@ -1453,6 +1535,9 @@ function drawHeat(host, dp, src, label){
   // hover and drag-to-zoom, as in the line charts
   const sel = el('rect', {y:T, height:plotH, fill:'rgba(31,111,139,.15)', stroke:'#1f6f8b', display:'none'});
   const cur = el('line', {y1:T, y2:T+plotH, stroke:'#8a95a1', 'stroke-dasharray':'3 3', display:'none'});
+  drawMarks(svg, t => L+(t-x0)/span*plotW, x0, x1, T, plotH);
+  CURSORS.set(svg, t => { if(t===null||t<x0||t>x1){ cur.setAttribute('display', 'none'); return; } const x = L+(t-x0)/span*plotW; cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.setAttribute('display', ''); });
+  svg.append(cur);
   const hit = el('rect', {x:L, y:T, width:plotW, height:plotH, fill:'transparent'});
   const pos = e => { const r = svg.getBoundingClientRect(); return [(e.clientX-r.left)*W/r.width, (e.clientY-r.top)*H/r.height, r]; };
   const tOf = x => x0+(x-L)/plotW*span;
@@ -1464,11 +1549,12 @@ function drawHeat(host, dp, src, label){
     const i = Math.min(nb-1, Math.max(0, Math.floor((x-L)/bwPx))), k = Math.min(n-1, Math.max(0, Math.floor((y-T)/rp))), v = cells[k][i];
     const bs = Math.round(x0+i*bwT), be = Math.round(x0+(i+1)*bwT), cx = L+(i+.5)*bwPx;
     cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.setAttribute('display', '');
-    tip.innerHTML = '<div>core '+ids[k]+'</div><div>'+iso(bs)+' - '+iso(be)+' UTC</div><div>'+(v===null ? 'no data' : 'max '+v+'%')+'</div><div>'+HM_SRC[src][0]+(label?' | '+label:'')+'</div>';
+    showCursor(Math.round(tOf(cx)), svg);
+    fillTip(tip, [{text:'core '+ids[k]}, {text:iso(bs)+' - '+iso(be)+' UTC'}, {text:v===null ? 'no data' : 'max '+v+'%'}, {text:HM_SRC[src][0]+(label?' | '+label:'')}].concat(markLines(tOf(cx), span*5/plotW)));
     tip.style.display = 'block'; let left = (cx/W)*r.width+12; if(left>r.width-230) left -= 250;
     tip.style.left = left+'px'; tip.style.top = Math.max(0, (y/H)*r.height+8)+'px';
   };
-  hit.onpointerleave = () => { if(drag===null){ tip.style.display = 'none'; cur.setAttribute('display', 'none'); } };
+  hit.onpointerleave = () => { if(drag===null){ tip.style.display = 'none'; cur.setAttribute('display', 'none'); showCursor(null, svg); } };
   hit.onpointerup = e => {
     if(drag===null) return; const x = pos(e)[0], a = drag; drag = null;
     if(Math.abs(x-a)>6) setRange(Math.round(tOf(Math.min(a, x))), Math.round(tOf(Math.max(a, x)))); else sel.setAttribute('display', 'none');
@@ -1550,7 +1636,7 @@ function renderCoreTable(){
   if(!srcs.includes(hmState.src)) hmState.src = srcs[0] || 'mm';
   sel.value = hmState.src;
   const host = $('#dphcores'); host.replaceChildren();
-  $('#pcinfo').textContent = srcs.length ? 'Core by time. Drag to zoom (shared with the chart above), double-click to reset. Times are reconstructed from the capture time (see Help).' : 'No CPU per core table in the selected DP.';
+  $('#pcinfo').textContent = srcs.length ? 'Core by time. Drag to zoom (shared with the other charts), double-click to reset. Times are reconstructed from the capture time (see Help).' : 'No CPU per core table in the selected DP.';
   if(srcs.length) dps.forEach(dp=>drawHeat(host, dp, hmState.src, dps.length>1 ? 'DP '+dp : ''));
   if($('#pcraw').open) renderCoreList(dps);
 }
@@ -1641,21 +1727,139 @@ if(hasMp) renderMpStatic();
 
 '''
 
+# Dataplane Analysis tab: time markers, correlation chart and movable panels.
+JS_DPA = r'''// Dataplane Analysis tab: finding and commit markers, the correlation chart, the movable panels
+const DPA_KEY = 'panosToolbox.tsf.dataplane.v1';
+const hasDpa = hasSamples || hasDph;
+const dpa = {board:null, catalog:[], byId:new Map(), sel:new Set(), touched:false, relative:true, picker:null, saved:{}, ready:false};
+const corrChart = makeChart($('#corrchart'), $('#corrtip'), $('#corrwrap'));
+const dpShown = id => !!dpa.board && dpa.board.panels.has(id) && !dpa.board.isHidden(id);
+const CORR_DASH = [null, '7 3', '2 3'];
+// Findings that name a moment, and commit windows and jobs: they are drawn on the time charts.
+function dpMarks(){
+  const out = [], add = (t, kind, level, label) => { if(isNum(t)) out.push({t, kind, level, label}); };
+  const KEY = {SESSION_UTIL:'session', PKT_BUFFER:'pkt_buffer', CORE_PEAK:'core', CORE_PEAK_MINUTE:'core_minute'};
+  if(hasDph) DH.findings.forEach(f=>{ const s = (DH.summary[f.dp]||{})[KEY[f.code]]; if(s) add(s.peak_t, 'finding', f.level, f.code+' '+f.dp+' (peak '+s.peak+'%)'); });
+  if(hasMp){
+    const procs = new Map(MP.procs.map(p=>[p.name, p])), mem = MP.memory.summary;
+    MP.findings.forEach(f=>{
+      if(f.code==='PROC_CPU'){ const p = procs.get(f.subject); if(p) add(p.run_start, 'finding', f.level, 'PROC_CPU '+p.name+' (longest run starts)'); }
+      else if(f.code.startsWith('MP_MEMORY') && mem) add(mem.peak_t, 'finding', f.level, f.code+' (memory peak '+mem.peak+'%)');
+    });
+  }
+  const ctx = D.sys && D.sys.logs && D.sys.logs.context;
+  if(ctx) ctx.timeline.forEach(r=>{ if(r.kind==='commit' || /commit/i.test(r.label)) add(r.start, 'commit', 'info', r.label+(r.kind==='job' ? ' starts (offset '+r.offset+')' : '')); });
+  const [lo, hi] = dpDomain();
+  return out.filter(m=>m.t>=lo && m.t<=hi).sort((a,b)=>a.t-b.t);
+}
+// Every time series that can be correlated: {id, group, name, unit, div, get() -> [{t,v}]}.
+function dpCatalog(){
+  const out = [], add = (group, id, name, unit, get, div) => { if(get().some(p=>isNum(p.v))) out.push({id, group, name, unit, div:div||1, get}); };
+  ['kbps','pps','cps','sess','util'].filter(hasMetric).forEach(m=>SERIES.forEach(s=>add('Traffic and sessions', m+'|'+s, METRICS[m].label+' '+s, m==='kbps' ? 'kbps' : METRICS[m].unit, ()=>metricPoints(s,m))));
+  HDPS.forEach(dp=>pktAvail(dp).forEach(k=>add('Packet buffer', k.key+'|'+dp, k.name+' '+dp, '%', ()=>dpFull(dp,k.key))));
+  ['hcore_s','hcore_mm'].filter(hasMetric).forEach(m=>SERIES.forEach(s=>add('CPU', m+'|'+s, METRICS[m].label+' '+s, '%', ()=>dpFull(s,m))));
+  HDPS.forEach(dp=>['pc_s','pc_mm','pc_ma'].filter(hasMetric).forEach(m=>DH.cores[dp].ids.forEach((id,k)=>add(METRICS[m].label, m+'|'+dp+'|'+id, 'core '+id+' '+dp+' '+METRICS[m].label.replace('CPU per core ',''), '%',
+    ()=>gridCol(coreGrid(dp,METRICS[m].g), k)))));
+  D.series.filter(s=>s!=='ALL').forEach(dp=>D.groups.forEach((n,i)=>add('CPU per group', 'grp|'+dp+'|'+n, 'group '+n+' '+dp, '%',
+    ()=>D.samples.filter(x=>x.dp===dp&&x.g).map(x=>({t:x.t, v:isNum(x.g[i])?x.g[i]:null})))));
+  if(hasMp){
+    MP_SERIES.forEach(s=>add('Management plane', 'mp|'+s.k, 'MP '+s.name.toLowerCase(), '%', ()=>MP.memory.t.map((t,i)=>({t, v:MP.memory[s.k][i]}))));
+    const PS = MP.proc_series || {t:[], procs:{}};
+    Object.keys(PS.procs).forEach(n=>add('Process CPU', 'pcpu|'+n, n+' CPU', '%', ()=>PS.t.map((t,i)=>({t, v:PS.procs[n].cpu[i]}))));
+    Object.keys(PS.procs).forEach(n=>add('Process memory (Res+Swap)', 'prss|'+n, n+' Res+Swap', 'MB', ()=>PS.t.map((t,i)=>({t, v:PS.procs[n].rss[i]})), 1024));
+  }
+  return out;
+}
+// One line per kind of information, from the first DP: throughput, sessions, packet buffer, busiest core, MP memory.
+function dpDefaults(){
+  const first = prefix => dpa.catalog.find(c=>c.id.startsWith(prefix));
+  return [first('kbps|'), first('sess|'), first('hpb_max|')||first('hpb_avg|'), first('hcore_s|')||first('hcore_mm|'), first('mp|used_pct')].filter(Boolean).map(c=>c.id);
+}
+function drawCorr(){
+  const [lo, hi] = dpDomain();
+  const series = Array.from(dpa.sel).map((id,k)=>{
+    const it = dpa.byId.get(id), all = it.get(), vals = realPts(all).map(p=>p.v), peak = vals.length ? maxOf(vals) : 0;
+    const u = it.unit==='kbps' ? scaleFor(vals) : {div:it.div, unit:it.unit}, asIs = !dpa.relative && it.unit==='%';
+    const raw = all.filter(p=>p.t>=(state.range[0]===null?lo:state.range[0]) && p.t<=(state.range[1]===null?hi:state.range[1]));
+    return {name:it.name+' [max '+fmt(peak,u.div)+' '+u.unit+']', short:it.name, color:coreColor(k), dash:CORR_DASH[Math.floor(k/CORE_PAL.length)%3], w:1.5, u, raw,
+      d:raw.map(p=>({t:p.t, raw:p.v, v:!isNum(p.v) ? null : asIs ? p.v : peak>0 ? p.v*100/peak : 0}))};
+  });
+  const leg = $('#dpleg'); leg.replaceChildren(...series.map(s=>{ const l = document.createElement('label'), sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = s.color; l.append(sw, s.name); return l; }));
+  const o = dpOpts({label:dpa.relative ? 'Share of the maximum' : 'Percent, or share of the maximum', u:{div:1, unit:'%'}, top:100, cap:100, nearest:true});
+  corrChart.draw(series, o); statsTable($('#corrstats'), series, o.u);
+}
+function dpPersist(){
+  const own = {markers:marks.findings, commits:marks.commits, scale:dpa.relative ? 'relative' : 'absolute', metrics:dpa.touched ? Array.from(dpa.sel) : dpa.saved.metrics};
+  wgStore(DPA_KEY, Object.assign(dpa.board.state(), own));
+}
+function drawDataplane(){
+  if(!dpa.ready) return;
+  const [lo, hi] = dpDomain(), a = state.range[0]===null ? lo : state.range[0], b = state.range[1]===null ? hi : state.range[1];
+  const zoomed = state.range[0]!==null || state.range[1]!==null;
+  $('#dpreset').disabled = !zoomed;
+  $('#dpzoom').textContent = (zoomed ? 'Zoomed: ' : 'Whole period: ')+iso(a)+' - '+iso(b)+' UTC. Drag on a chart to zoom, double click to reset.';
+  drawCorr();
+  Object.keys(mpanels).forEach(m=>{ if(dpShown(m)) drawMetric(m); });
+  if(dpShown('heat')) renderCoreTable();
+  if(dpShown('groups')) drawGroups();
+  if(dpShown('table')) renderTable();
+}
+function initDpa(){
+  dpa.saved = wgLoad(DPA_KEY);
+  marks.findings = dpa.saved.markers!==false; marks.commits = dpa.saved.commits!==false;
+  marks.list = dpMarks();
+  $('#dpnmarks').textContent = marks.list.filter(m=>m.kind==='finding').length; $('#dpncommits').textContent = marks.list.filter(m=>m.kind==='commit').length;
+  // panels: only those with data in this report; the others stay hidden for good
+  const defs = [], def = (id, title, off) => { defs.push({id, title, off}); $('#dpbox-'+id).style.display = ''; };
+  const OPEN = ['kbps','sess','hpkt'];
+  const metric = id => { if(hasMetric(id)){ initMetricPanel(id); def(id, METRICS[id].label, !OPEN.includes(id)); } };
+  metric('kbps'); metric('sess');
+  if(HDPS.some(dp=>DH.cores[dp].ids.length)) def('heat', 'CPU per core (heatmap)', false);
+  Object.keys(METRICS).filter(m=>m!=='kbps' && m!=='sess').sort((a,b)=>OPEN.includes(b)-OPEN.includes(a)).forEach(metric);
+  if(hasG && D.series.length) def('groups', 'CPU load by group', true);
+  def('table', 'Samples table', false);
+  dpa.board = panelBoard({grid:$('#dpgrid'), defs, saved:dpa.saved, box:d=>$('#dpbox-'+d.id), changed:dpPersist, shown:()=>{ if(dpa.ready) drawDataplane(); }});
+  $('#dphidden').appendChild(dpa.board.hiddenBar);
+  dpa.board.apply();
+  // correlation chart
+  dpa.catalog = dpCatalog(); dpa.byId = new Map(dpa.catalog.map(c=>[c.id, c]));
+  const wanted = wgStrings(dpa.saved.metrics), found = (wanted||[]).filter(id=>dpa.byId.has(id));
+  // a saved selection that matches nothing in this report falls back to the defaults
+  dpa.sel = new Set(found.length || (wanted && !wanted.length) ? found : dpDefaults());
+  dpa.relative = dpa.saved.scale!=='absolute';
+  dpa.picker = seriesPicker(dpa.catalog, dpa.sel, ()=>{ dpa.touched = true; dpPersist(); drawCorr(); }, {what:'metrics', buttons:[['Defaults', dpDefaults]]});
+  $('#dppicker').appendChild(dpa.picker.el);
+  const sc = $('#dpscale'); sc.value = dpa.relative ? 'relative' : 'absolute';
+  sc.onchange = ()=>{ dpa.relative = sc.value==='relative'; dpPersist(); drawCorr(); };
+  const mk = $('#dpmarks'), mc = $('#dpcommits'); mk.checked = marks.findings; mc.checked = marks.commits;
+  mk.onchange = ()=>{ marks.findings = mk.checked; dpPersist(); drawDataplane(); };
+  mc.onchange = ()=>{ marks.commits = mc.checked; dpPersist(); drawDataplane(); };
+  $('#dpreset').onclick = ()=>setRange(null,null);
+  $('#dplayout').onclick = ()=>{
+    wgForget(DPA_KEY); dpa.saved = {}; dpa.touched = false; dpa.relative = true; sc.value = 'relative'; marks.findings = marks.commits = mk.checked = mc.checked = true;
+    dpa.sel.clear(); dpDefaults().forEach(id=>dpa.sel.add(id)); dpa.picker.refresh(); dpa.board.reset();
+  };
+  dpa.ready = true;
+}
+if(hasDpa) initDpa();
+
+'''
+
 # Tab wiring, keyboard handling, initial tab, closing script and document tags.
 JS_TABS = r'''// Normal view: dataplane (health and throughput), system health and management plane. Every other tab is advanced and is shown with the Advanced box.
-const ALL_TABS=[].concat(hasSamples||hasDph?['chart']:[], hasMp?['mp']:[], hasSys?['sys']:[], hasG?['cpu']:[], hasPow?['pow']:[], hasIfc?['ifc']:[], hasCov?['cov']:[]);
+const ALL_TABS=[].concat(hasSamples||hasDph?['chart']:[], hasMp?['mp']:[], hasSys?['sys']:[], hasPow?['pow']:[], hasIfc?['ifc']:[], hasCov?['cov']:[]);
 const NORMAL_TABS=['chart','sys','mp'];
 const hasNormalTab=ALL_TABS.some(k=>NORMAL_TABS.includes(k)), hasAdvTab=ALL_TABS.some(k=>!NORMAL_TABS.includes(k));
-// Always starts unticked (nothing is remembered between openings).
+// Always starts unticked (the choice is not remembered between openings).
 let advanced = !hasNormalTab;   // no normal tab: the advanced ones are the only content
 let TABS=[];                                      // the visible tabs, in order
 function applyTabs(){
   TABS=ALL_TABS.filter(k=>advanced||NORMAL_TABS.includes(k));
-  ['chart','cpu','mp','sys','pow','ifc','cov'].forEach(k=>{ $('#tab-'+k).style.display=TABS.includes(k)?'':'none'; });
+  ['chart','mp','sys','pow','ifc','cov'].forEach(k=>{ $('#tab-'+k).style.display=TABS.includes(k)?'':'none'; });
   $('#tabs').style.display=ALL_TABS.length>1?'':'none';
   $('#advwrap').style.display=hasAdvTab&&ALL_TABS.length>1?'':'none';
   const cb=$('#advanced'); cb.checked=advanced; cb.disabled=!hasNormalTab;
-  $('#advwrap').title=hasNormalTab?'Show the advanced tabs (CPU load by group, POW performance, Interface Errors, Source coverage)':'This report has no throughput, system health or management plane data, so the advanced tabs are always shown.';
+  $('#advwrap').title=hasNormalTab?'Show the advanced tabs (POW performance, Interface Errors, Source coverage)':'This report has no throughput, system health or management plane data, so the advanced tabs are always shown.';
 }
 function setAdvanced(v){
   advanced=!!v||!hasNormalTab;
@@ -1939,9 +2143,10 @@ if(hasCov) renderCov();
 '''
 
 TEMPLATE = (TEMPLATE_HEAD +
-            TEMPLATE_CSS + CREDITS_CSS +
+            TEMPLATE_CSS + WIDGETS_CSS + CREDITS_CSS +
             TEMPLATE_BODY.replace(CREDITS_PLACEHOLDER, CREDITS_HTML) +
             JS_CORE +
+            JS_WIDGETS +
             JS_PERCORE +
             JS_POW +
             JS_IFC +
@@ -1949,4 +2154,5 @@ TEMPLATE = (TEMPLATE_HEAD +
             JS_MP +
             JS_SYS +
             JS_COV +
+            JS_DPA +
             JS_TABS)

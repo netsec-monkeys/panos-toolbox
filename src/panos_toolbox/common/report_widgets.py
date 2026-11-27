@@ -88,13 +88,16 @@ function seriesPicker(items, sel, changed, o){
 // Panels that can be reordered (arrows or drag by the grip), resized (half or full width) and hidden.
 // o: {grid, defs:[{id, title, off}], box(def) -> the panel content (an element holding a ".sechead"), saved:{order, hidden, half},
 //     changed() the viewer changed the layout, shown() panels were shown, hidden or resized (redraw the charts)}.
-// Returns {hiddenBar, panels, state() -> {order, hidden, half}, isHidden(id)}.
+// Returns {hiddenBar, panels, apply(), reset(), state() -> {order, hidden, half}, isHidden(id)}.
 function panelBoard(o){
   const defs = o.defs, ids = defs.map(d => d.id), saved = o.saved || {};
   const order = (wgStrings(saved.order) || []).filter(id => ids.includes(id));
   ids.forEach((id, i) => { if(!order.includes(id)) order.splice(Math.min(i, order.length), 0, id); });
-  const hidden = new Set(wgStrings(saved.hidden) || defs.filter(d => d.off).map(d => d.id));
-  const half = new Set(wgStrings(saved.half) || []);
+  // a saved layout may come from a report with other panels: unknown ones are kept, new ones get their default
+  const savedOrder = wgStrings(saved.order) || [], savedHidden = wgStrings(saved.hidden), savedHalf = wgStrings(saved.half) || [];
+  const hidden = new Set((savedHidden || []).filter(id => ids.includes(id)));
+  defs.forEach(d => { if(d.off && (!savedHidden || !savedOrder.includes(d.id))) hidden.add(d.id); });
+  const half = new Set(savedHalf.filter(id => ids.includes(id)));
   const grid = o.grid, panels = new Map(), hiddenBar = wgEl('span', {class:'picked', style:'margin:0'});
   let dragId = null;
   const place = () => { order.forEach(id => grid.appendChild(panels.get(id))); };
@@ -142,7 +145,17 @@ function panelBoard(o){
   });
   place();
   order.forEach(id => { const p = panels.get(id); p.hidden = hidden.has(id); p.classList.toggle('full', !half.has(id)); });
-  return {hiddenBar, panels, apply, isHidden:id => hidden.has(id),
-          state:() => ({order:order.slice(), hidden:Array.from(hidden), half:Array.from(half)})};
+  function reset(){
+    order.splice(0, order.length, ...ids); hidden.clear(); half.clear();
+    defs.forEach(d => { if(d.off) hidden.add(d.id); });
+    savedOrder.length = 0; savedHalf.length = 0; if(savedHidden) savedHidden.length = 0;
+    place(); apply();
+  }
+  function state(){
+    const all = order.slice(), extra = list => (list || []).filter(id => !ids.includes(id));
+    savedOrder.forEach((id, i) => { if(!ids.includes(id)) all.splice(i ? all.indexOf(savedOrder[i - 1]) + 1 : 0, 0, id); });
+    return {order:all, hidden:Array.from(hidden).concat(extra(savedHidden)), half:Array.from(half).concat(extra(savedHalf))};
+  }
+  return {hiddenBar, panels, apply, reset, state, isHidden:id => hidden.has(id)};
 }
 '''
