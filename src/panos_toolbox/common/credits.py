@@ -12,10 +12,9 @@ from pathlib import Path
 from panos_toolbox.common.report_theme import THEME_CSS, THEME_JS, THEME_SWITCH_HTML
 
 REPO_URL = "https://github.com/netsec-monkeys/panos-toolbox"
-AUTHOR_NAME = "Alberto Bernardi"
-AUTHOR_URL = "https://www.linkedin.com/in/alberto-bernardi/"
-# (name, profile URL), in the order shown in the box.
-CONTRIBUTORS = (
+# (name, profile URL). All authors have the same standing; listed by surname.
+AUTHORS = (
+    ("Alberto Bernardi", "https://www.linkedin.com/in/alberto-bernardi/"),
     ("Manuel Vettorello", "https://www.linkedin.com/in/manuel-vettorello/"),
 )
 
@@ -47,15 +46,13 @@ def _link(url: str, label: str) -> str:
     return f'<a href="{url}" target="_blank" rel="noopener noreferrer">{label} &#8599;</a>'
 
 
-_CONTRIBUTORS_HTML = "".join(
-    f'<span>Contributor: <strong>{name}</strong></span>{_link(url, "LinkedIn")}'
-    for name, url in CONTRIBUTORS)
+_AUTHORS_HTML = "<span>and</span>".join(
+    f'<span><strong>{name}</strong></span>{_link(url, "LinkedIn")}' for name, url in AUTHORS)
 
 CREDITS_HTML = (
     '<div class="credits" id="credits">'
     f'<img src="{LOGO_DATA_URI}" alt="{ORG_NAME} logo" width="64" height="64">'
-    '<span>Generated with <strong>panos-toolbox</strong> by '
-    f'<strong>{AUTHOR_NAME}</strong></span>{_link(AUTHOR_URL, "LinkedIn")}'
-    f'{_CONTRIBUTORS_HTML}{_link(REPO_URL, "Git repository")}{THEME_SWITCH_HTML}</div>\n'
+    '<span>Generated with <strong>panos-toolbox</strong> by</span>'
+    f'{_AUTHORS_HTML}{_link(REPO_URL, "Git repository")}{THEME_SWITCH_HTML}</div>\n'
     + THEME_JS
 )
