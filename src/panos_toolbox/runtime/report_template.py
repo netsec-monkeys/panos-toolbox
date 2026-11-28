@@ -12,8 +12,9 @@ hand-written SVG built with ``createElementNS``.
 from __future__ import annotations
 
 from panos_toolbox.common.credits import CREDITS_CSS, CREDITS_HTML, CREDITS_PLACEHOLDER
+from panos_toolbox.common.report_widgets import JS_WIDGETS, WIDGETS_CSS
 
-from .report_dataplane import DP_CSS, JS_DATAPLANE
+from .report_dataplane import JS_DATAPLANE
 from .report_help import SECTION_TITLES
 
 TEMPLATE_HEAD = r"""<!doctype html>
@@ -120,11 +121,6 @@ pre.det{margin:4px 0;padding:8px 12px;background:#f7f9fb;border:1px solid var(--
 .sbox{border:1px solid var(--line);border-radius:4px;padding:4px 10px;background:#f7f9fb;font-size:12px;min-width:150px}
 .sbox b{display:block;font-size:13px}
 .sbox.foreign{border:2px solid #b42318;background:#fdecea}
-.picker{margin:0 0 6px}
-.picklist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1px 14px;max-height:220px;overflow:auto;border:1px solid var(--line);padding:6px 10px;font-size:12.5px}
-.picklist label{color:var(--ink);overflow-wrap:anywhere}
-.picked{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px}
-.picked .pk{font-size:12px;padding:1px 8px;border-radius:10px;background:#f7f9fb}
 .xp{padding:0 6px;line-height:16px;font-size:12px;min-width:22px}
 @media print{
   body{min-width:0;background:#fff}
@@ -504,40 +500,6 @@ function redrawCharts(){ CHARTS.forEach(c => { if(c.wrap.isConnected && c.wrap.c
 let rzT = null;
 window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(redrawCharts, 150); });
 
-// items: [{id, name, group}]; sel: a Set of ids, changed in place; changed() redraws the caller
-function seriesPicker(items, sel, changed, o){
-  o = o || {};
-  const byId = new Map(items.map(it => [it.id, it])), groups = Array.from(new Set(items.map(it => it.group).filter(Boolean)));
-  const chips = E('div', {class:'picked'}), list = E('div', {class:'picklist'}), note = E('p', {class:'hint'});
-  const count = E('summary'), det = E('details', {class:'picker'}, count);
-  let q = '', grp = '';
-  const MAX = 300;
-  const matches = () => items.filter(it => (!grp || it.group === grp) && (!q || (it.name + ' ' + (it.group || '')).toLowerCase().includes(q)));
-  function update(){ refresh(); changed(); }
-  function refresh(){
-    clear(chips); clear(list);
-    for(const id of sel){ const it = byId.get(id); if(!it) continue;
-      const b = E('button', {type:'button', class:'pk', title:'Remove from the chart', 'aria-label':'Remove ' + it.name}, it.name + ' ×');
-      b.addEventListener('click', () => { sel.delete(id); update(); }); chips.appendChild(b); }
-    count.textContent = 'Add or remove ' + (o.what || 'series') + ' (' + sel.size + ' of ' + items.length + ' selected)';
-    const m = matches();
-    m.slice(0, MAX).forEach(it => { const cb = E('input', {type:'checkbox', checked:sel.has(it.id)});
-      cb.addEventListener('change', () => { if(cb.checked) sel.add(it.id); else sel.delete(it.id); update(); });
-      list.appendChild(E('label', null, cb, ' ' + it.name)); });
-    note.textContent = m.length > MAX ? 'Listing the first ' + MAX + ' of ' + m.length + ' matches: search to narrow them down.' : m.length + ' match(es).';
-  }
-  const inp = E('input', {type:'search', size:'30', placeholder:'Search ' + (o.what || 'series'), 'aria-label':'Search ' + (o.what || 'series')});
-  inp.addEventListener('input', () => { q = inp.value.trim().toLowerCase(); refresh(); });
-  const bar = E('div', {class:'bar'}, inp);
-  if(groups.length > 1) bar.appendChild(selectBox('Category', [['', '(all)'], ...groups.map(g => [g, g])], v => { grp = v; refresh(); }));
-  const btn = (text, fn) => { const b = E('button', {type:'button', text}); b.addEventListener('click', () => { fn(); update(); }); bar.appendChild(b); };
-  btn('Add all matching', () => matches().forEach(it => sel.add(it.id)));
-  (o.buttons || []).forEach(([text, ids]) => btn(text, () => { sel.clear(); ids().forEach(id => sel.add(id)); }));
-  btn('Clear', () => sel.clear());
-  det.appendChild(bar); det.appendChild(list); det.appendChild(note);
-  refresh();
-  return {el:E('div', null, det, chips), refresh};
-}
 const lineStyle = i => ({color:PALETTE[i % PALETTE.length], dash:[null, '7 3', '2 3'][Math.floor(i / PALETTE.length) % 3]});
 
 function bars(map, hotAt, midAt){
@@ -838,8 +800,8 @@ showTab(tabFromHash() || 'overview', true);
 
 _STORE = "\n".join(f'<div data-hid="{i}">__HB_{i}__ __HP_{i}__</div>' for i in SECTION_TITLES)
 
-TEMPLATE = (TEMPLATE_HEAD + TEMPLATE_CSS + DP_CSS + CREDITS_CSS
+TEMPLATE = (TEMPLATE_HEAD + TEMPLATE_CSS + WIDGETS_CSS + CREDITS_CSS
             + TEMPLATE_BODY.replace("__TABS__", _TABS_HTML).replace("__PANELS__", _PANELS_HTML)
             .replace("__HELPSTORE__", _STORE).replace(CREDITS_PLACEHOLDER, CREDITS_HTML)
-            + JS_CORE + JS_OVERVIEW + JS_FINDINGS + JS_POW + JS_COUNTERS + JS_SESSIONS
+            + JS_CORE + JS_WIDGETS + JS_OVERVIEW + JS_FINDINGS + JS_POW + JS_COUNTERS + JS_SESSIONS
             + JS_DATAPLANE + JS_MAIN)

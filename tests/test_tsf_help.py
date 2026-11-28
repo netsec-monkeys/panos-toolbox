@@ -81,11 +81,27 @@ def test_tabs_have_a_normal_and_an_advanced_view():
     assert '<label class="advtoggle" id="advwrap"' in tpl and 'id="advanced"' in tpl
     assert '.advtoggle{margin-left:auto' in tpl
     assert "NORMAL_TABS=['chart','sys','mp']" in tpl
-    assert 'localStorage' not in tpl and 'tsfReport.advanced' not in tpl   # always opens unticked
-    assert tpl.index('id="tab-mp"') < tpl.index('id="tab-sys"') < tpl.index('id="tab-cpu"') < tpl.index('id="tab-pow"')
-    assert "hasMp?['mp']:[], hasSys?['sys']:[], hasG?['cpu']:[]" in tpl
+    assert 'tsfReport.advanced' not in tpl and 'wgStore(DPA_KEY' in tpl   # the layout is remembered, Advanced is not
+    assert tpl.index('id="tab-mp"') < tpl.index('id="tab-sys"') < tpl.index('id="tab-pow"')
+    assert 'id="tab-cpu"' not in tpl and 'id="dpbox-groups"' in tpl   # CPU by group is a panel now
+    assert '<details id="mpproctab">' in tpl
+    assert "hasMp?['mp']:[], hasSys?['sys']:[], hasPow?['pow']:[]" in tpl
     assert 'id="devinfo"' in tpl and 'id="isys"' not in tpl
     assert 'Normal and Advanced view' in SECTION_HELP['chart']
+
+
+def test_dataplane_analysis_has_correlation_and_movable_panels():
+    tpl = report_template.TEMPLATE
+    assert 'function seriesPicker(' in tpl and 'function panelBoard(' in tpl
+    assert 'panosToolbox.tsf.dataplane.v1' in tpl
+    for key, hid, _title in report_template.METRIC_PANELS:
+        assert f'id="dpbox-{key}"' in tpl and hid in SECTION_HELP, key
+    for pid in ('heat', 'groups', 'table'):
+        assert f'id="dpbox-{pid}"' in tpl
+    assert '__METRIC_PANELS__' not in tpl and 'id="metric"' not in tpl
+    # the report data comes from files of the device: it is only ever written as text
+    for unsafe in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function'):
+        assert unsafe not in tpl, unsafe
 
 
 def test_render_help_rejects_unknown_threshold():

@@ -26,7 +26,11 @@ from .system_health import SYS_THRESHOLDS
 
 # Titles are used for the accessible name of the buttons.
 SECTION_TITLES = {
-    'chart': 'Dataplane throughput', 'table': 'Samples table', 'cpu': 'CPU load by group',
+    'chart': 'Dataplane analysis', 'table': 'Samples table', 'cpu': 'CPU load by group', 'dpcorr': 'Correlation',
+    'mkbps': 'Throughput', 'msess': 'Allocated sessions', 'mhpkt': 'Packet buffer and descriptors',
+    'mpps': 'Packet rate', 'mcps': 'New connections', 'mutil': 'Session table utilization',
+    'mcores': 'Busiest core (per-second)', 'mcorem': 'Busiest core (per-minute max)',
+    'mpcs': 'CPU per core (per-second)', 'mpcmm': 'CPU per core (per-minute max)', 'mpcma': 'CPU per core (per-minute avg)',
     'pow': 'POW performance', 'pflags': 'Findings and flag reference', 'ptop': 'Top functions',
     'pgroups': 'Workgroups', 'pfuncs': 'Functions', 'pcat': 'Function CPU share by category',
     'phist': 'Histograms', 'pmx': 'Workgroup total-us per core', 'plat': 'Latency counters',
@@ -44,21 +48,15 @@ SECTION_TITLES = {
 SECTION_HELP = {
     'chart': """
 <ul>
-<li><b>Metric</b> selects Throughput (kbps, shown as Mbps or Gbps when large), Packet rate
-(pkt/s), New connections (cps), Allocated sessions or Session table utilization (%), and the
-<b>dataplane health metrics</b> described below. Only the metrics present in the file are listed.</li>
-<li><b>Series</b>: one per DP. With two or more DPs an <b>ALL</b> series is added. It is the sum
-across DPs, except for the percentages (session table utilization and the health metrics), where
-ALL is the maximum across DPs.</li>
-<li>The legend checkboxes show or hide a series. Hovering the chart shows the nearest sample (with
-many series, the 12 highest values).</li>
-<li><b>Zoom</b>: drag horizontally across the chart to select a range. Short drags are ignored.
-<b>Reset zoom</b> returns to the full period. The selected range also applies to the stats table
-and the data table.</li>
+<li>The tab starts with the dataplane health summary and findings, then the <b>Correlation</b> chart and a set of <b>panels</b>: one chart per metric, the CPU per core heatmap, CPU load by group and the samples table. Throughput, allocated sessions, the heatmap, packet buffer and descriptors and the samples table are shown at first; the others are listed as <b>Hidden panels</b> in the toolbar, one click away. A panel exists only when the file has its data.</li>
+<li><b>Panels</b>: drag one by its <b>move</b> handle or use the arrows to reorder it, switch it between full and half width, or <b>Hide</b> it. The layout, the marker boxes and the correlation selection are remembered by this browser (nothing is stored in the report or sent anywhere); <b>Reset layout</b> goes back to the defaults.</li>
+<li><b>Start of the charts</b>: they begin at the first capture. The health tables of that capture also hold the minutes and seconds before it: those older values are left out of the charts, the heatmap, the stats and the correlation, because nothing else exists to compare them with (the summary, the findings and the raw tables still use them, so a flagged peak can be earlier than the charts). A file with a single capture shows its whole history.</li>
+<li><b>Zoom</b>: drag horizontally across any chart or the heatmap to select a time range; short drags are ignored. <b>Reset zoom</b> or a double click returns to the full period. All the charts of the tab share the same time window, which also applies to the stats tables and the samples table. Hovering a chart shows its values, and a dashed <b>cursor</b> marks the same time on every other chart.</li>
+<li><b>Finding markers</b> are vertical dashed lines with a triangle at the top: the time of the peak behind a dataplane health or memory flag, and the start of the longest run of a <code>PROC_CPU</code> flag (colour by level). <b>Commit markers</b> (blue) are the start of the commit windows and commit jobs of System health (job offsets can be inferred). Flags without a time with a known offset (for example kernel log events) have no marker. Hover near a marker to read it.</li>
+<li>Each metric chart has one series per DP, plus an <b>ALL</b> series with two or more DPs: the sum across DPs, except for the percentages (session table utilization and the health metrics), where ALL is the maximum across DPs. The legend checkboxes show or hide a series. The <b>stats table</b> under each chart lists, for each visible series: samples, min, avg, max and the UTC time of the maximum.</li>
 </ul>
-<p><b>Stats table</b> (under the chart): For each visible series: samples, min, avg, max and the UTC time of the maximum.</p>
 <h3>Dataplane health metrics</h3>
-<p>They come from the resource monitor in the <code>panio</code> sections of the dp-monitor files (the same source as the Dataplane health block at the top of the Dataplane tab, which keeps only the per-DP summary and the findings). All are percentages (vertical axis 0-100).</p>
+<p>They come from the resource monitor in the <code>panio</code> sections of the dp-monitor files (the same source as the Dataplane health block at the top of the Dataplane Analysis tab, which keeps only the per-DP summary and the findings). All are percentages (vertical axis 0-100).</p>
 <ul>
 <li><b>Session table utilization</b> is one entry. It uses the per-second <code>session</code> value of the resource monitor (15 values per capture) when the capture has it, and otherwise the <i>Session table utilization</i> reading of the target-dp block (one value at the capture time). Both can appear in the same series.</li>
 <li><b>Packet buffer &amp; descriptors</b> is one combined chart for one DP, with one line per kind that has data: <b>Packet buffer (avg)</b> (per-minute average of the resource monitor, 15 values per capture, one per minute), <b>Packet buffer (max)</b>, <b>Packet descriptor (max)</b> and <b>Packet descriptor on-chip (max)</b> (if the device reports it; per-second values, 15 per capture). A <b>DP</b> selector appears when there are several DPs; the legend has one checkbox per kind and the stats table one row per kind. There is no ALL series.</li>
@@ -67,7 +65,7 @@ and the data table.</li>
 </ul>
 <p><b>Reconstructed timestamps.</b> The time of a <code>panio</code> section is when the command ran (call it T). The rows of the <b>per-minute</b> table are <b>newest first</b> and each row is a <b>whole wall-clock minute</b>: row 0 is the last whole minute that ended at or before T, and row i ends i minutes before it. This was verified on real data: between two captures 10 minutes apart the rows shift by exactly 10, and the seconds just before T are not in row 0 (a spike seen in the per-second table of one capture appears in row 9 of the capture 10 minutes later, in 84 of 84 cases on an 8-core device). Reading the rows as ending at T - i minutes does not fit the data (it is off by the seconds of T). The <b>per-second</b> CPU table and the 15 per-second utilization values come from the same command; the same order is assumed, so value i is the second T - i seconds. This is <b>inferred from the per-minute table and cannot be verified</b> from the file. The chart therefore plots 15 points per capture (about every 10 minutes) for the per-second metrics and 15 per capture for the per-minute ones; the line is broken between captures by the gap rule below, which is correct: nothing is known in between.</p>
 <p><b>Overlapping minutes.</b> A per-minute table covers 15 minutes and the captures are about 10 minutes apart, so consecutive tables overlap. For each (DP, core, minute) the value of the <b>most recent capture</b> is kept, and a missing value (<code>*</code>) never replaces a real one, so every minute appears once. Because the minutes are whole wall-clock minutes, the same minute of two captures is the same key whatever the seconds of the section time. The per-second windows (15 s) do not overlap.</p>
-<p><b>Normal and Advanced view.</b> By default the tab bar shows only <b>Dataplane</b> (the dataplane health summary and findings at the top, then the throughput chart), <b>System health</b> and <b>Management plane</b>. The <b>Advanced</b> box at the right end of the tab bar adds the other tabs (CPU load by group, which follows Management plane and System health, POW performance, Interface Errors, Source coverage). The box is always unticked when the report is opened (the choice is not remembered). If the active tab is hidden by unticking the box, the first visible tab is opened; the arrow keys cycle only the visible tabs. A report that has none of the three normal tabs shows the advanced tabs, with the box ticked and disabled. Clicking the analysis status badge opens the Source coverage tab (Advanced view), ticking the box if needed.</p>
+<p><b>Normal and Advanced view.</b> By default the tab bar shows only <b>Dataplane Analysis</b> (the dataplane health summary and findings at the top, then the correlation chart and the panels), <b>System health</b> and <b>Management plane</b>. The <b>Advanced</b> box at the right end of the tab bar adds the other tabs (POW performance, Interface Errors, Source coverage). The box is always unticked when the report is opened (the choice is not remembered). If the active tab is hidden by unticking the box, the first visible tab is opened; the arrow keys cycle only the visible tabs. A report that has none of the three normal tabs shows the advanced tabs, with the box ticked and disabled. Clicking the analysis status badge opens the Source coverage tab (Advanced view), ticking the box if needed.</p>
 <p><b>Display.</b> The layout is fluid from 1200 CSS px wide (a 1920x1080 screen at 100% or 125% Windows scaling, or 1280x800) up to wide screens. The charts and
 tables use the available width and height, and on screens of 2560 px wide or more the POW
 tables sit side by side. Tables that do not wrap scroll inside their own panel instead of the whole page. Below 1200 px wide the page scrolls horizontally.</p>
@@ -75,6 +73,58 @@ tables sit side by side. Tables that do not wrap scroll inside their own panel i
 offsets are listed in the note above the tabs. The POW "Collected at" line is the raw
 <code>show clock</code> string from the firewall and is not converted.</p>
 <p><b>Long series, gaps and missing values.</b> When a series has far more samples than the chart has pixels, it is drawn reduced: the visible range is split into blocks of about 2 pixels and, for each block, only the lowest and the highest sample are kept (plus the first and the last), so short peaks stay visible at wide zoom; zooming in re-reduces only the range shown. Hover, the stats table and the data table always use the real samples, never the reduced ones. The line is <b>broken</b> (not joined) between two consecutive samples that are further apart than 3 times the median interval of the series, but never for a distance of 60 s or less and always for a distance above 6 hours (for example between rotated files or around a reboot). A missing value is drawn as a gap, never as 0; a sample with no neighbour on either side is drawn as a dot.</p>
+""",
+    'dpcorr': """
+<p>Overlays any time series of the report, to see what moved together with a spike: traffic and sessions, packet buffer and descriptors, busiest core and each core, CPU per group, management plane memory, and CPU and Res+Swap of the processes listed in the Management plane tab (flagged and top ones).</p>
+<ul>
+<li><b>Add or remove metrics</b> opens the search, the category filter, <b>Add all matching</b>, <b>Defaults</b> (throughput, sessions, packet buffer, busiest core and management plane memory of the first DP) and <b>Clear</b>. The chips remove one series.</li>
+<li><b>Scale</b>: <i>Each series as % of its max</i> (default) compares shapes: every series is divided by its own maximum over the period of the charts. <i>Percent metrics on 0-100</i> draws the percentages at their value and the others as % of their maximum. The legend gives each maximum; the hover and the stats table give the <b>real values</b>.</li>
+<li>Series are sampled at different times, so the hover shows for each one the sample closest to the pointer (with its time when it differs) and nothing when there is none nearby. A correlation in time is a hint, not a proof of cause.</li>
+</ul>
+""",
+    'mkbps': """
+<p>Dataplane throughput in kbps from the dp-monitor samples, shown as Mbps or Gbps when large.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'msess': """
+<p>Allocated sessions at each dp-monitor sample.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mhpkt': """
+<p>One chart for one DP, with one line per kind that has data: <b>Packet buffer (avg)</b> (per-minute average of the resource monitor), <b>Packet buffer (max)</b>, <b>Packet descriptor (max)</b> and <b>Packet descriptor on-chip (max)</b> if the device reports it (per-second values). A <b>DP</b> selector appears with several DPs; there is no ALL series.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mpps': """
+<p>Packet rate (pkt/s) at each dp-monitor sample.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mcps': """
+<p>New connections per second at each dp-monitor sample.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mutil': """
+<p>Session table utilization (%): the per-second resource values when the capture has them, else the target-dp reading.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mcores': """
+<p>For each second of the per-second CPU table, the highest load among the cores. It sees about 15 seconds every 10 minutes.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mcorem': """
+<p>For each minute of the per-minute <code>max</code> column, the highest load among the cores.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mpcs': """
+<p>One line per core of the selected DP (per-second table), with <b>All</b> and <b>None</b>; colours repeat after 12.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mpcmm': """
+<p>One line per core of the selected DP (per-minute <code>max</code> column), with <b>All</b> and <b>None</b>.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
+""",
+    'mpcma': """
+<p>One line per core of the selected DP (per-minute <code>avg</code> column), with <b>All</b> and <b>None</b>.</p>
+<p>Zoom, cursor, markers, series and gaps work as described in the help of <b>Dataplane analysis</b>.</p>
 """,
     'table': """
 <ul>
@@ -92,13 +142,13 @@ The columns follow the visible ones: the CPU by group and the Dataplane health c
 """,
     'cpu': """
 <p>The dp-monitor file has a block titled <i>CPU load sampling by group</i>, which gives the CPU
-percentage of each dataplane workgroup for each sample. This tab charts those values per DP.</p>
+percentage of each dataplane workgroup for each sample. This panel charts those values per DP.</p>
 <ul>
 <li><b>DP</b> selects the dataplane. Only DPs with group CPU data are listed.</li>
 <li>The series are the workgroups. Use the legend checkboxes, or <b>All</b> (show every workgroup)
 and <b>None</b> (hide every workgroup), to change them.</li>
 <li>The vertical axis runs from 0 to 100 percent. Zoom, <b>Reset zoom</b> and the stats table work
-as in the throughput chart.</li>
+as in the other charts of the tab.</li>
 </ul>
 <p>Hover or focus a group name in the legend for its description when it is a known dataplane group.</p>
 <p><b>Reduction, gaps and missing values.</b> A long series is drawn reduced to the lowest and highest sample of each block of about 2 pixels (plus the first and last), so peaks stay visible; the stats table and the hover use the real samples. The line is broken between samples further apart than 3 times the median interval (never under 60 s, always over 6 hours), and a missing value is a gap, never 0.</p>
@@ -389,7 +439,7 @@ row sums each core.</p>
 </ul>
 <h3>How a sample is read</h3>
 <ul>
-<li>The value of a sample is the <b>maximum of its 15 per-second values</b>, so a short spike inside the window is not averaged away. The Dataplane tab plots the individual values (Metric selector) with their reconstructed times.</li>
+<li>The value of a sample is the <b>maximum of its 15 per-second values</b>, so a short spike inside the window is not averaged away. The Dataplane Analysis charts plot the individual values with their reconstructed times.</li>
 <li>A <code>*</code> in a CPU table cell means that the measurement is missing: the cell is ignored (not counted as 0). A value outside 0-100 is discarded. A row whose number of columns differs from the header is discarded. The number of discarded rows and values is shown below the summary.</li>
 <li>Each resource block is bound to the <code>target-dp</code> of the same section, by order of appearance. If the numbers of blocks and DPs differ, nothing is bound and a warning is shown. An explicit <code>DP &lt;name&gt;:</code> line before a block would bind it to that DP, but that layout has not been seen on a real device (unverified). DPs are never added or averaged together; each is evaluated alone.</li>
 <li>When the same section appears in several rotated files, the first copy (the oldest file) is kept.</li>
@@ -397,7 +447,7 @@ row sums each core.</p>
 <h3>Peak versus last</h3>
 <p>The firewall's own health checks look at the last sample only. A TSF is a history, so the flags here are based on the <b>peak over the whole period</b>. The text of each flag gives the peak (value and UTC time), the last value and how many samples were at or above the threshold, so that you can tell a spike that is over from a condition that is still there.</p>
 <h3>Where the charts are</h3>
-<p>This block, at the top of the Dataplane tab, keeps only the summary table and the findings. The charts (session table utilization, packet buffer, packet descriptors, busiest core and CPU per core, second by second and minute by minute) are in the same tab, below it, under the Metric selector, and the per-core heatmap (and, collapsed, the raw per-capture tables) is under <b>CPU per core (heatmap)</b>.</p>
+<p>This block, at the top of the Dataplane Analysis tab, keeps only the summary table and the findings. The charts (session table utilization, packet buffer, packet descriptors, busiest core and CPU per core, second by second and minute by minute) are in the same tab, below it, in the correlation chart and in their panels (some hidden at first), and the per-core heatmap (and, collapsed, the raw per-capture tables) is in the <b>CPU per core (heatmap)</b> panel.</p>
 <h3>Summary table</h3>
 <p>For each DP: the number of samples and the period, then for the session table, the packet buffer, the packet descriptors and the busiest core, once from the per-second table and once from the per-minute max, the last and the peak value (the peak with its UTC time and, for the CPU, the core). Per-minute values have no time of their own: the time shown is that of the section, and the value covers the 15 minutes before it. Rows are coloured by the worst flag of the DP.</p>
 """,
@@ -413,15 +463,15 @@ row sums each core.</p>
 <p class="hint">The thresholds are heuristics defined in <code>dp_health.DP_THRESHOLDS</code>. In code, override them with <code>evaluate_dp_health(store, thresholds={{'pkt_buffer_warn': 40}})</code>. Unknown keys raise an error. On the command line use the <code>--dp-&lt;name&gt;</code> options (for example <code>--dp-pkt-buffer-warn 40</code>; see <code>panos-toolbox tsf analyze --help</code>). The values shown here are the ones used for this report. The packet descriptors have no flag: they are shown for context.</p>
 """,
     'dphcores': """
-<p>Shown in the Dataplane tab, under the chart, for the DP chosen in the <b>DP</b> filter of the samples table (one heatmap per DP, with a heading, when it is All and there are several DPs).</p>
+<p>A panel of the Dataplane Analysis tab, for the DP chosen in the <b>DP</b> filter of the samples table (one heatmap per DP, with a heading, when it is All and there are several DPs).</p>
 <h3>Heatmap</h3>
-<p>One row per core (<code>core N</code> on the left; with many cores only every k-th label is written) and time on the horizontal axis, with the same left and right margins and the same time range as the chart above, so a spike in the throughput can be read straight down onto the cores. The colour goes from white (idle) to red (100%); grey means <b>no data</b> and is never drawn as 0. Each pixel column shows the <b>maximum</b> of the measurements that fall in it, and a measurement longer than a pixel column (a minute, or a second on a long range) fills all the columns it covers.</p>
+<p>One row per core (<code>core N</code> on the left; with many cores only every k-th label is written) and time on the horizontal axis, with the same left and right margins and the same time range as the charts of the tab (at full width), so a spike in the throughput can be read straight down onto the cores. The colour goes from white (idle) to red (100%); grey means <b>no data</b> and is never drawn as 0. Each pixel column shows the <b>maximum</b> of the measurements that fall in it, and a measurement longer than a pixel column (a minute, or a second on a long range) fills all the columns it covers.</p>
 <ul>
 <li><b>Source</b>: <i>Per-minute max</i> (the default; practically the whole period is covered, one cell per whole minute), <i>Per-minute average</i> and <i>Per-second</i> (15 seconds about every 10 minutes, so most of the time is empty). Only the sources present in the file are listed.</li>
 <li><b>Limit marker</b>: a cell with a dark outline is at or above <code>core_peak_minute_warn</code> ({dp_core_peak_minute_warn}%) for the per-minute max source, or <code>core_peak_warn</code> ({dp_core_peak_warn}%) for the per-second source. The per-minute average has no limit.</li>
 <li><b>peak</b> column (right): the highest value of each core in the visible range, coloured like the cells.</li>
 <li><b>Hover</b> a cell for the core, the UTC time range of the pixel column, the maximum value and the source.</li>
-<li><b>Zoom</b>: drag horizontally to select a range, as in the chart; the range is shared with the throughput chart and the samples table. Double-click the heatmap or use <b>Reset zoom</b> to go back to the full period.</li>
+<li><b>Zoom</b>: drag horizontally to select a range, as in the charts; the range is shared with all the charts and the samples table. Double-click the heatmap or use <b>Reset zoom</b> to go back to the full period.</li>
 </ul>
 <h3>Raw tables per capture</h3>
 <p>The collapsed <b>Raw tables per capture</b> section keeps the old per-capture view. One collapsible row per capture (the <code>panio</code> section) inside the zoom range: its UTC time, the DP, and the busiest core with its value in the per-second table and in the per-minute max table (red when at or above the limit). <b>Only captures with a core at or above the limit</b> filters the rows. Expand a row to see every value of that capture: the 15 rows of the per-second table, each with its reconstructed UTC time to the second, and the 15 rows of the per-minute max and of the per-minute average tables, each with the UTC time of the minute end, one column per core. Rows are listed oldest first. The content is built when a row is expanded, so a large report stays fast; at most 300 rows are listed until <b>Show all</b>.</p>
@@ -456,13 +506,13 @@ row sums each core.</p>
     'mpchart': """
 <ul>
 <li>The line is the <b>memory used %</b> of the management plane at each sample; the second line, when present, is the swap used % (omitted if the swap total is unknown). The dashed lines mark the warn and crit limits ({mp_mem_warn}% and {mp_mem_crit}%); a value is flagged when it is strictly above them. The legend checkboxes show or hide a line.</li>
-<li>The vertical axis runs from 0 to 100 percent. Zoom (drag across the chart), <b>Reset zoom</b> and the stats table work as in the throughput chart. The stats table lists, for each line, the samples, the minimum, the average, the maximum and its UTC time. Hover for the values at the nearest sample.</li>
+<li>The vertical axis runs from 0 to 100 percent. Zoom (drag across the chart), <b>Reset zoom</b> and the stats table work as in the dataplane charts. The stats table lists, for each line, the samples, the minimum, the average, the maximum and its UTC time. Hover for the values at the nearest sample.</li>
 <li>A steadily rising line over days points to a leak; saw-tooth patterns that drop at the same time are usually a restart of a daemon or a reboot.</li>
 </ul>
 <p><b>Reduction, gaps and missing values.</b> A long series is drawn reduced to the lowest and highest sample of each block of about 2 pixels (plus the first and last), so peaks stay visible; the stats table and the hover use the real samples. The line is broken between samples further apart than 3 times the median interval (never under 60 s, always over 6 hours), and a missing value is a gap, never 0.</p>
 """,
     'mpprocs': """
-<p>One row per process name. <b>Show</b> selects the rows: the processes with a <code>PROC_CPU</code> flag, the top 10 by peak CPU, by peak <code>Res+Swap</code> or by growth, or all of them. The table can be collapsed. Workers and short-lived commands are listed too and marked "not flagged". Names that embed the parent PID, such as <code>httpd(ppid:6709)</code>, are grouped as <code>httpd(ppid:*)</code>: per sample the highest CPU and the sum of <code>Res+Swap</code> of those children are used.</p>
+<p>One row per process name. <b>Show</b> selects the rows: the processes with a <code>PROC_CPU</code> flag, the top 10 by peak CPU, by peak <code>Res+Swap</code> or by growth, or all of them. The table is collapsed at first: open <b>Process table</b>. Workers and short-lived commands are listed too and marked "not flagged". Names that embed the parent PID, such as <code>httpd(ppid:6709)</code>, are grouped as <code>httpd(ppid:*)</code>: per sample the highest CPU and the sum of <code>Res+Swap</code> of those children are used.</p>
 <ul>
 <li><b>Peak CPU</b>: the highest value seen and when (UTC). <b>Samples at/above</b>: how many samples reached the CPU limit ({mp_proc_cpu_warn}%), also as isolated spikes.</li>
 <li><b>Longest run</b>: the longest series of consecutive samples at or above the limit (see <code>PROC_CPU</code> for what breaks a run), with its UTC time range. <b>Runs</b>: how many runs reached the minimum length ({mp_proc_cpu_min_samples} samples).</li>

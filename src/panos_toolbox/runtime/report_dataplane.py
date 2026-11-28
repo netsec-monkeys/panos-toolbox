@@ -1,4 +1,4 @@
-"""Dataplane Analysis tab of the runtime report (CSS and JavaScript).
+"""Dataplane Analysis tab of the runtime report (JavaScript).
 
 Part of the page assembled by ``report_template.py``; the same safety rules apply (text nodes
 only, no ``innerHTML``). The tab has a correlation chart, where any metric of the capture can be
@@ -7,28 +7,9 @@ share the time window, the cursor, the drag-to-zoom and the finding markers (``s
 """
 from __future__ import annotations
 
-DP_CSS = r"""
-.dpgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}
-.dppanel{grid-column:span 1;min-width:0}
-.dppanel.full{grid-column:1 / -1}
-.dppanel[hidden]{display:none}
-.dppanel.dragging{opacity:.45}
-.dppanel.over-before{box-shadow:0 -4px 0 var(--acc)}
-.dppanel.over-after{box-shadow:0 4px 0 var(--acc)}
-.dppanel>.subpanel{overflow-x:auto}
-.dptools{margin-left:auto;display:inline-flex;gap:3px;align-items:center}
-.dptools button{font-size:12px;padding:1px 8px}
-.dptools .grip{cursor:grab;user-select:none;border:1px dashed var(--line);border-radius:3px;padding:0 8px;color:var(--mute);font-size:12px}
-.dpbar{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:6px 0;margin:0 0 12px}
-@media print{ .dptools,.dpbar,.picker,.picked{display:none!important} .dpbar{position:static} }
-"""
-
 JS_DATAPLANE = r'''
 // ================= Dataplane Analysis
 const LAYOUT_KEY = 'panosToolbox.runtime.dataplane.v1';
-function loadLayout(){ try{ const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; }catch(e){ return {}; } }
-function saveLayout(v){ try{ localStorage.setItem(LAYOUT_KEY, JSON.stringify(v)); }catch(e){} }
-const strList = v => Array.isArray(v) ? v.filter(x => typeof x === 'string') : null;
 
 // Every time series of the capture, for the correlation chart. Each keeps its own timestamps.
 function metricCatalog(){
@@ -300,34 +281,32 @@ function renderDataplane(){
   resetZoom.addEventListener('click', () => G.setZoom(null));
   G.markers = FND.map(f => ({t:ms(f.t), level:f.level, code:f.code, title:f.title})).filter(m => isFinite(m.t) && m.t >= t0 && m.t <= t1);
 
-  const saved = loadLayout();
+  const saved = wgLoad(LAYOUT_KEY);
   G.showMarkers = saved.markers !== false;
   const defaults = ['cpu.sec.max', 'ss.allocated', 'tp.sum', 'bl.total.' + (backlogByDp().keys[0] || ''), 'pbp.cong'];
   if(!byId.has(defaults[0])) defaults[0] = 'cpu.coremax';
   const topDrop = (DL.counters || []).find(c => c.severity === 'drop' && byId.has('ct.' + c.name));
   if(topDrop) defaults.push('ct.' + topDrop.name);
-  const wanted = strList(saved.metrics);
+  const wanted = wgStrings(saved.metrics);
   const sel = new Set((wanted || defaults).filter(id => byId.has(id)));
   // a saved selection that matches nothing in this capture falls back to the defaults
   if(wanted && wanted.length && !sel.size) defaults.filter(id => byId.has(id)).forEach(id => sel.add(id));
   let metricsTouched = !!wanted, relative = saved.scale !== 'absolute';
 
-  const defs = panelDefs(G), ids = defs.map(d => d.id);
-  const order = (strList(saved.order) || []).filter(id => ids.includes(id));
-  ids.forEach(id => { if(!order.includes(id)) order.push(id); });
-  const hidden = new Set(strList(saved.hidden) || defs.filter(d => d.off).map(d => d.id));
-  const half = new Set(strList(saved.half) || []);
-  const persist = () => saveLayout({order, hidden:Array.from(hidden), half:Array.from(half), markers:G.showMarkers,
-    metrics:metricsTouched ? Array.from(sel) : undefined, scale:relative ? 'relative' : 'absolute'});
+  let board = null;
+  function persist(){ wgStore(LAYOUT_KEY, Object.assign(board.state(), {markers:G.showMarkers,
+    metrics:metricsTouched ? Array.from(sel) : undefined, scale:relative ? 'relative' : 'absolute'})); }
 
   // toolbar
   const mk = E('input', {type:'checkbox', checked:G.showMarkers});
   mk.addEventListener('change', () => { G.showMarkers = mk.checked; persist(); redrawCharts(); });
-  const hiddenBar = E('span', {class:'picked', style:'margin:0'});
+  const grid = E('div', {class:'dpgrid'}), defs = panelDefs(G), boxes = new Map();
+  board = panelBoard({grid, defs, saved, changed:persist, shown:redrawCharts,
+    box:d => { const b = sub(d.title, d.id); boxes.set(d.id, b); return b; }});
   const reset = E('button', {type:'button', text:'Reset layout'});
-  reset.addEventListener('click', () => { try{ localStorage.removeItem(LAYOUT_KEY); }catch(e){} renderDataplane(); redrawCharts(); });
+  reset.addEventListener('click', () => { wgForget(LAYOUT_KEY); renderDataplane(); redrawCharts(); });
   root.appendChild(E('div', {class:'dpbar'}, E('div', {class:'bar', style:'margin:0'}, resetZoom, E('label', null, mk, ' finding markers (' + G.markers.length + ')'), reset, zoomNote),
-    E('div', {class:'bar', style:'margin:4px 0 0'}, hiddenBar)));
+    E('div', {class:'bar', style:'margin:4px 0 0'}, board.hiddenBar)));
   zoomState();
 
   // correlation chart
@@ -352,54 +331,9 @@ function renderDataplane(){
   const corr = sub('Correlation', 'dp_corr', E('div', {class:'bar'}, scaleBox), picker.el, holder);
   root.appendChild(corr); drawCorr();
 
-  // movable panels
-  const grid = E('div', {class:'dpgrid'}), panels = new Map();
+  // movable panels: their content is built once they are in the page, so that the charts know their width
   root.appendChild(grid);
-  let dragId = null;
-  const place = () => { order.forEach(id => grid.appendChild(panels.get(id))); };
-  function apply(){
-    clear(hiddenBar);
-    if(hidden.size) hiddenBar.appendChild(E('span', {class:'hint', text:'Hidden panels (click to show):'}));
-    order.forEach(id => {
-      const p = panels.get(id), d = defs.find(x => x.id === id), off = hidden.has(id);
-      p.hidden = off; p.classList.toggle('full', !half.has(id));
-      p.querySelector('.wd').textContent = half.has(id) ? 'Full width' : 'Half width';
-      if(off){ const b = E('button', {type:'button', class:'pk', text:'+ ' + d.title}); b.addEventListener('click', () => { hidden.delete(id); apply(); persist(); p.scrollIntoView({block:'nearest'}); }); hiddenBar.appendChild(b); }
-    });
-    redrawCharts();
-  }
-  const move = (id, step) => {
-    const shown = order.filter(x => !hidden.has(x)), other = shown[shown.indexOf(id) + step];
-    if(!other) return;
-    order.splice(order.indexOf(id), 1); order.splice(order.indexOf(other) + (step > 0 ? 1 : 0), 0, id);
-    place(); apply(); persist();
-  };
-  defs.forEach(d => {
-    const box = sub(d.title, d.id), head = box.querySelector('.sechead');
-    const p = E('div', {class:'dppanel', 'data-panel':d.id}, box);
-    const grip = E('span', {class:'grip', title:'Drag to move the panel', text:'☰ move'});
-    const btn = (text, label, fn, cls) => { const b = E('button', {type:'button', class:cls, title:label, 'aria-label':label + ': ' + d.title, text}); b.addEventListener('click', fn); return b; };
-    head.appendChild(E('span', {class:'dptools'}, grip, btn('↑', 'Move up', () => move(d.id, -1)), btn('↓', 'Move down', () => move(d.id, 1)),
-      btn('Half width', 'Change width', () => { if(half.has(d.id)) half.delete(d.id); else half.add(d.id); apply(); persist(); }, 'wd'),
-      btn('Hide', 'Hide panel', () => { hidden.add(d.id); apply(); persist(); })));
-    // draggable only while the grip is held, so that dragging on a chart zooms instead
-    grip.addEventListener('mousedown', () => { p.draggable = true; });
-    grip.addEventListener('mouseup', () => { p.draggable = false; });
-    p.addEventListener('dragstart', ev => { dragId = d.id; p.classList.add('dragging'); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', d.id); });
-    p.addEventListener('dragend', () => { dragId = null; p.draggable = false; panels.forEach(x => x.classList.remove('dragging', 'over-before', 'over-after')); });
-    const after = ev => { const r = p.getBoundingClientRect(); return half.has(d.id) && half.has(dragId) ? ev.clientX > r.left + r.width / 2 : ev.clientY > r.top + r.height / 2; };
-    p.addEventListener('dragover', ev => { if(!dragId || dragId === d.id) return; ev.preventDefault(); const a = after(ev); p.classList.toggle('over-after', a); p.classList.toggle('over-before', !a); });
-    p.addEventListener('dragleave', () => p.classList.remove('over-before', 'over-after'));
-    p.addEventListener('drop', ev => {
-      if(!dragId || dragId === d.id) return; ev.preventDefault();
-      const a = after(ev); order.splice(order.indexOf(dragId), 1); order.splice(order.indexOf(d.id) + (a ? 1 : 0), 0, dragId);
-      p.classList.remove('over-before', 'over-after'); place(); apply(); persist();
-    });
-    panels.set(d.id, p);
-  });
-  place();
-  defs.forEach(d => { const p = panels.get(d.id); p.hidden = hidden.has(d.id); p.classList.toggle('full', !half.has(d.id)); });
-  defs.forEach(d => d.build(panels.get(d.id).firstChild));
-  apply();
+  defs.forEach(d => d.build(boxes.get(d.id)));
+  board.apply();
 }
 '''

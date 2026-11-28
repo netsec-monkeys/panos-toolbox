@@ -396,6 +396,8 @@ def evaluate_mp_monitor(store, thresholds=None) -> dict[str, Any]:
     kB), n_rss (samples with a known Res+Swap), zombie (samples in state Z)); 'top_cpu', 'top_rss', 'top_growth' (name lists, at most
     TOP_N, by peak CPU, peak Res+Swap and positive growth); 'flagged' (names with a PROC_CPU
     flag); 'zombies' ({name: samples}); 'findings' (flag dicts {code, level, text, subject});
+    'proc_series' ('t' and, for the flagged and top processes, 'cpu' and 'rss' lists aligned
+    with it);
     'discarded' (counters); 'warnings'. The store is not modified.
     """
     th = dict(MP_THRESHOLDS)
@@ -414,6 +416,7 @@ def evaluate_mp_monitor(store, thresholds=None) -> dict[str, Any]:
         'period': {'first': min(all_t), 'last': max(all_t)} if all_t else None,
         'memory': _memory_view(mem_recs, th), 'interval_s': None, 'procs': [],
         'top_cpu': [], 'top_rss': [], 'top_growth': [], 'flagged': [], 'zombies': {},
+        'proc_series': {'t': [], 'procs': {}},
         'findings': [], 'warnings': [],
         'discarded': dict((store or {}).get('counters', dict.fromkeys(COUNTERS, 0))),
     }
@@ -496,6 +499,12 @@ def evaluate_mp_monitor(store, thresholds=None) -> dict[str, Any]:
     out['top_growth'] = [p['name'] for p in sorted(
         (p for p in procs if p['growth'] > 0 and p['n_rss'] > 1),
         key=lambda p: (-p['growth'], p['name']))[:TOP_N]]
+
+    # per-sample series of the processes listed above, for the correlation chart of the report
+    chosen = dict.fromkeys(out['flagged'] + out['top_cpu'] + out['top_rss'] + out['top_growth'])
+    out['proc_series'] = {'t': times, 'procs': {
+        n: {'cpu': [p[0] if p else None for p in series[n]],
+            'rss': [p[1] if p else None for p in series[n]]} for n in chosen}}
 
     d = out['discarded']
     if d.get('bad_rows') or d.get('bad_values'):
