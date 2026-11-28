@@ -151,6 +151,11 @@ pytest
 ruff check .
 ```
 
+## Credits
+
+- Author: [Alberto Bernardi](https://www.linkedin.com/in/alberto-bernardi/)
+- Contributor: [Manuel Vettorello](https://www.linkedin.com/in/manuel-vettorello/)
+
 ## License
 
 AGPL-3.0 — see [LICENSE](LICENSE).
