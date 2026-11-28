@@ -20,7 +20,7 @@ See `README.md` ("Layout" section) for the full tree. In short:
 - `src/panos_toolbox/tsf/`: offline Tech Support File analysis (standard library only).
 - `src/panos_toolbox/gp/`: offline GlobalProtect client log analysis (standard library only).
 - `src/panos_toolbox/common/`: config (environment and `.env`), logging, per-user paths.
-  `common/credits.py` is the credits box (git repository, author and contributor links) at the top of every
+  `common/credits.py` is the credits box (git repository and author links; authors have equal standing) at the top of every
   HTML report (TSF, TSF summary, GlobalProtect, runtime); edit the links there only.
   It also inlines the organization logo (`common/assets/`, masters in `assets/branding/`) and the
   Light/Dark/System switch of `common/report_theme.py` (default: system). A new light surface or

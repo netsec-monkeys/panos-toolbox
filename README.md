@@ -160,8 +160,10 @@ ruff check .
 
 ## Credits
 
-- Author: [Alberto Bernardi](https://www.linkedin.com/in/alberto-bernardi/)
-- Contributor: [Manuel Vettorello](https://www.linkedin.com/in/manuel-vettorello/)
+Authors:
+
+- [Alberto Bernardi](https://www.linkedin.com/in/alberto-bernardi/)
+- [Manuel Vettorello](https://www.linkedin.com/in/manuel-vettorello/)
 
 ## License
 

@@ -1,4 +1,4 @@
-"""The credits box (git repository, author and contributors) is in the header of every HTML report.
+"""The credits box (git repository and authors) is in the header of every HTML report.
 
 Standard library only; no device is contacted.
 """
@@ -9,8 +9,7 @@ import subprocess
 import pytest
 
 from panos_toolbox.common.credits import (
-    AUTHOR_URL,
-    CONTRIBUTORS,
+    AUTHORS,
     CREDITS_CSS,
     CREDITS_HTML,
     CREDITS_PLACEHOLDER,
@@ -24,7 +23,7 @@ from panos_toolbox.runtime import report_template as runtime_template
 from panos_toolbox.tsf import analyzer as tsf_analyzer
 from panos_toolbox.tsf import report_template as tsf_template
 
-LINKS = [REPO_URL, AUTHOR_URL] + [url for _, url in CONTRIBUTORS]
+LINKS = [REPO_URL] + [url for _, url in AUTHORS]
 
 PAGES = {
     "tsf report": tsf_template.TEMPLATE,
@@ -56,11 +55,13 @@ def test_credits_links_open_in_a_new_tab_without_opener():
         assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in CREDITS_HTML
 
 
-def test_contributors_are_named():
-    for name, url in CONTRIBUTORS:
-        assert f"<strong>{name}</strong>" in CREDITS_HTML
-        assert url.startswith("https://www.linkedin.com/in/")
-    assert "Manuel Vettorello" in CREDITS_HTML
+def test_authors_have_the_same_standing():
+    assert [name for name, _ in AUTHORS] == ["Alberto Bernardi", "Manuel Vettorello"]
+    for name, url in AUTHORS:
+        # Same markup for every author: bold name followed by the profile link.
+        assert (f'<span><strong>{name}</strong></span><a href="{url}" target="_blank" '
+                'rel="noopener noreferrer">LinkedIn &#8599;</a>') in CREDITS_HTML
+    assert "Contributor" not in CREDITS_HTML
 
 
 @pytest.mark.parametrize("name", sorted(PAGES))
