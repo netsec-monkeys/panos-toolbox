@@ -38,6 +38,11 @@ Read these before changing anything in `firewall/console/`:
 
 ## TSF report (`src/panos_toolbox/tsf/`)
 
+- The Dataplane Analysis tab (correlation chart, movable panels, shared zoom/cursor/markers) is in
+  `report_template.py` (`JS_DPA`, `METRIC_PANELS`). A new metric goes in `METRICS`, `METRIC_PANELS`,
+  `dpCatalog()` and gets a help entry. The series picker and the panels are shared with the runtime
+  report in `common/report_widgets.py`. Build the page with text nodes only (no `innerHTML`).
+  See `docs/tsf/charts.md`.
 - `analyzer.py` collects data and renders; `report_template.py` is the page (HTML, CSS, JS);
   `pow_perf.py` parses and evaluates `debug dataplane pow performance` (`POW_THRESHOLDS`, flags);
   `pow_glossary.py` is the counter glossary (partly inferred, confidence D/G/I/U) behind the tooltips.
@@ -80,6 +85,9 @@ Docs: `docs/runtime/plan.md` (decisions, steps), `docs/runtime/command-notes.md`
 - `report` (standard library only): `parse_*.py` parse the raw outputs, `analysis.py` builds the data
   blob and the findings (`RT_THRESHOLDS`), `analyzer.py` renders and is the CLI, `report_template.py` is
   the page, `report_help.py` holds the per-section help and `FLAG_HELP` (a test checks every flag code).
+- `report_dataplane.py` is the JavaScript of the Dataplane Analysis tab (correlation chart,
+  movable panels, shared cursor/zoom/finding markers). A new time series goes in `metricCatalog()`,
+  a new panel in `panelDefs()` (its id needs a help entry).
 - The delta counter baseline is global on the firewall: rates use `Elapsed time since last sampling`
   (padded number, use `\s+`), not the local clock.
   A foreign sample (another client read the baseline) is handled by `--foreign-samples`

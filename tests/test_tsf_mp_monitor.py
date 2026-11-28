@@ -556,3 +556,14 @@ def test_ppid_in_process_name_is_normalized():
     assert normalize_name('httpd(ppid:6709)') == 'httpd(ppid:*)'
     assert normalize_name('httpd') == 'httpd'
     assert normalize_name('all_task_1') == 'all_task_1'
+
+
+def test_view_has_the_series_of_the_listed_processes():
+    lines = []
+    for m, cpu in enumerate((10, 90, 95)):
+        lines += proc_sec(m, [prow('configd', cpu, rss=1000 + m)])
+    _n, store, _w = parse(lines)
+    view = mp_monitor.evaluate_mp_monitor(store)
+    series = view['proc_series']
+    assert series['t'] == sorted(series['t']) and len(series['t']) == 3
+    assert series['procs']['configd'] == {'cpu': [10, 90, 95], 'rss': [1000, 1001, 1002]}

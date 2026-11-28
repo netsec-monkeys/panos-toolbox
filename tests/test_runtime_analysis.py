@@ -225,8 +225,10 @@ def test_cpu_heatmap_is_rebuilt_from_overlapping_windows():
         samples.append(Sample(n, stamp, 0.2, True, _window(ts, cores)))
     h = _cpu_heat(samples)
     assert h["cores"] == [1, 2] and h["unmeasured"] == [0]  # core 0 is '*' everywhere
-    assert h["step_s"] == 1 and len(h["cells"]["1"]) == 60 + 40
-    first_second = 1000 - 59  # the oldest second of the first window, as an absolute offset
+    # the 59 older seconds of the first window precede the capture and are left out
+    assert h["step_s"] == 1 and len(h["cells"]["1"]) == 40
+    assert h["t0_ms"] == (base + 1000) * 1000
+    first_second = 1001
     for core in (1, 2):
         for j, v in enumerate(h["cells"][str(core)]):
             sec = first_second + j
@@ -236,13 +238,28 @@ def test_cpu_heatmap_is_rebuilt_from_overlapping_windows():
 def test_cpu_heatmap_gap_between_windows_stays_empty():
     base = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
     samples = []
-    for n, ts in enumerate((1000, 1100), 1):  # 100 s apart: 40 s are not covered
+    for n, ts in enumerate((1000, 1010, 1110), 1):  # 100 s apart: 40 s are not covered
         stamp = datetime.fromtimestamp(base + ts, timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         samples.append(Sample(n, stamp, 0.0, True, _window(ts, [1])))
     row = _cpu_heat(samples)["cells"]["1"]
-    assert len(row) == 160 and row[60:100].count(None) == 40
+    assert len(row) == 110 and row[10:50].count(None) == 40
     assert _cpu_heat([]) is None
+
+
+def test_cpu_heatmap_starts_at_the_capture_start():
+    def stamp(ts, fraction=True):
+        d = datetime.fromtimestamp(ts, timezone.utc)
+        return d.strftime("%Y-%m-%dT%H:%M:%S") + (".000Z" if fraction else "Z")
+
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+    samples = [Sample(n, stamp(base + ts), 0.0, True, _window(ts, [1]))
+               for n, ts in enumerate((1000, 1010), 1)]
+    # the manifest start (no fraction) wins over the first sample
+    h = _cpu_heat(samples, stamp(base + 990, False))
+    assert h["t0_ms"] == (base + 990) * 1000 and len(h["cells"]["1"]) == 20
+    # with a single sample there is no capture period: its history is all there is
+    assert len(_cpu_heat(samples[:1], stamp(base + 1000, False))["cells"]["1"]) == 60
 
 
 def test_foreign_samples_option_on_the_command_line(tmp_path):

@@ -524,7 +524,7 @@ def report_data(html_text):
 def test_render_report_contains_the_tab_and_help(tmp_path):
     out = run_main(tmp_path)
     assert 'id="tab-dph"' not in out and 'id="p-dph"' not in out
-    assert 'id="tab-chart"' in out and '>Dataplane</button>' in out and 'Dataplane Throughput' not in out
+    assert 'id="tab-chart"' in out and '>Dataplane Analysis</button>' in out and 'Dataplane Throughput' not in out
     assert 'id="dphblock"' in tab_html(out, 'chart')
     for sid in ('dph', 'dphflags', 'dphcores'):
         assert f'id="help-{sid}" hidden' in out
@@ -733,11 +733,11 @@ def tab_html(out, tab_id):
 def test_health_block_is_at_the_top_of_the_dataplane_tab(tmp_path):
     out = run_main(tmp_path)
     chart_tab = tab_html(out, 'chart')
-    dph_tab = chart_tab[chart_tab.index('id="dphblock"'):chart_tab.index('id="tpsec"')]
+    dph_tab = chart_tab[chart_tab.index('id="dphblock"'):chart_tab.index('id="dpa"')]
     # in the Dataplane tab
     for needle in ('id="pcsec"', 'id="dphcores"', 'id="help-dphcores"', 'CPU per core (heatmap)', 'id="hmsrc"',
-                   'id="pcraw"', 'Raw tables per capture', 'id="metric"',
-                   'id="hdp"', 'id="hcol"', 'Dataplane health columns'):
+                   'id="pcraw"', 'Raw tables per capture', 'id="dpgrid"', 'id="corrchart"',
+                   'id="dpbox-hpkt"', 'id="dpbox-groups"', 'id="hcol"', 'Dataplane health columns'):
         assert needle in chart_tab, needle
     # the health block keeps the summary and the findings; the charts and core tables are below it
     for needle in ('<h2>Utilization over time</h2>', '<h2>CPU per core (heatmap)</h2>', 'id="dphchart"', 'id="dphstats"', 'id="dphdp"',
@@ -747,7 +747,7 @@ def test_health_block_is_at_the_top_of_the_dataplane_tab(tmp_path):
         assert needle in dph_tab, needle
     assert 'id="help-dphchart"' not in out
     # health block first, then the throughput chart
-    assert chart_tab.index('id="dphblock"') < chart_tab.index('id="dphsum"') < chart_tab.index('id="dphbanner"') < chart_tab.index('id="metric"')
+    assert chart_tab.index('id="dphblock"') < chart_tab.index('id="dphsum"') < chart_tab.index('id="dphbanner"') < chart_tab.index('id="corrchart"') < chart_tab.index('id="dpgrid"')
     assert 'Dataplane Throughput' not in chart_tab
     data = report_data(out)
     assert set(data['dph']['detail']['by_dp']) == {'dp0'}
@@ -769,4 +769,4 @@ def test_help_describes_the_merge_and_the_reconstruction(tmp_path):
     for needle in ('Heatmap', 'Per-minute max', 'Per-second', 'no data', 'Raw tables per capture', 'peak</b> column',
                    f"{dp_health.DP_THRESHOLDS['core_peak_warn']}%", f"{dp_health.DP_THRESHOLDS['core_peak_minute_warn']}%"):
         assert needle in cores_help, needle
-    assert 'Dataplane tab' in re.search(r'id="help-dph" hidden>(.*?)</div>', out, re.DOTALL).group(1)
+    assert 'Dataplane Analysis tab' in re.search(r'id="help-dph" hidden>(.*?)</div>', out, re.DOTALL).group(1)

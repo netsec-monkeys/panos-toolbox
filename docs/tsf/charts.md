@@ -1,8 +1,8 @@
 # TSF report charts: reduction and gaps
 
 Applies to the time-series charts of `src/panos_toolbox/tsf/report_template.py`
-(`makeChart`): Dataplane throughput (which also carries the dataplane health metrics),
-CPU load by group and Management plane. The histogram and bar charts of the POW tab are not time series and
+(`makeChart`): the correlation chart, the metric panels and CPU load by group of the
+Dataplane Analysis tab, and Management plane. The histogram and bar charts of the POW tab are not time series and
 are unchanged.
 
 ## Before
@@ -37,7 +37,8 @@ are unchanged.
   the series is computed. The line is broken (a new path segment starts) when two
   consecutive samples are further apart than `GAP_FACTOR` (3) times the median, clamped
   to `GAP_MIN_MS` (60 s: never broken under it) and `GAP_MAX_MS` (6 h: always broken above
-  it). A sample with no neighbour in its run is drawn as a dot.
+  it). A sample with no neighbour in its run is drawn as a dot, and so is a run narrower
+  than 3 pixels (at its highest value).
 - **Missing values** are kept in the series as `null` and end the run: the line is
   interrupted, never drawn to 0, never joined across. They are not counted in the stats
   and do not take part in the median or in the vertical scale.
@@ -48,24 +49,55 @@ are unchanged.
   (marked `CHART-HELPERS-BEGIN`/`END` in the template). The helpers are pure functions
   (`medianInterval`, `splitGaps`, `reduceMinMax`, `chartRuns`, `realPts`) and are tested
   with node in `tests/test_tsf_charts.py`.
+- The hover of the charts is built with text nodes (`fillTip`).
 - Help: the `chart`, `cpu` and `mpchart` entries in `report_help.py` describe
   the behaviour.
 
-## Dataplane health metrics in the throughput chart
+## Dataplane Analysis tab
 
-The utilization chart and the CPU per core table of the former Dataplane health tab were merged
-into the Dataplane tab. That tab keeps the Metric selector, the series per DP
-(legend checkboxes), the zoomable chart, the stats table and the samples table; the
-Dataplane health block (summary per DP and findings, `#dphblock`) sits at the top of the same tab, above the throughput chart, and is hidden when there are no health data.
+From top to bottom: the Dataplane health block (summary per DP and findings, `#dphblock`, hidden
+without health data), a sticky toolbar (`.dpbar`: reset zoom, finding and commit markers, reset
+layout, hidden panels), the **Correlation** chart and the panels (`#dpgrid`). The former Metric
+selector and the separate CPU load by group tab no longer exist.
 
-**New Metric entries** (listed only when the data has them): Packet buffer & descriptors
-(one chart for one DP, one line per kind that has data: Packet buffer (avg), the per-minute
-average, Packet buffer (max), Packet descriptor (max), Packet descriptor on-chip (max),
-the per-second values; internal metric key `hpkt`, `PKT_KINDS`), Busiest core (per-second), Busiest core (per-minute
-max), and CPU per core (per-second / per-minute max / per-minute avg), one series per core
-of a DP chosen in a DP selector, with All/None legend buttons. Session table utilization
-stays one entry: the per-second `session` value of the resource monitor when the capture
-has it, else the target-dp reading. For percentages ALL is the maximum across DPs.
+**Panels** (`initDpa` in `JS_DPA`): one chart per metric of `METRICS` (markup generated from
+`METRIC_PANELS`, one state object per panel in `mpanels`), `heat` (CPU per core heatmap and raw
+tables), `groups` (CPU load by group) and `table` (samples table). Only panels with data are
+created. Open at first: `kbps`, `sess`, `heat`, `hpkt`, `table`. Reorder, half or full width,
+hide and the saved layout come from `common/report_widgets.py` (`panelBoard`), shared with the
+runtime report. Hidden panels are not drawn.
+
+**Correlation** (`dpCatalog`, `drawCorr`): any series of the report (traffic and sessions per DP,
+packet buffer kinds, busiest core, each core, CPU per group, management plane memory, CPU and
+Res+Swap of the processes in `mp.proc_series`), chosen with the shared `seriesPicker`. Each series
+keeps its own timestamps. By default each is scaled to its own maximum over the whole period;
+the legend, hover and stats table give real values. With `nearest` the hover lists, for each
+series, the sample closest to the pointer within 1.5 median intervals (at least 1/200 of the
+range).
+
+**Start at the first capture.** The per-second and per-minute tables reach back before the first
+capture; `captureStart` (the first sample or capture time) cuts those values from the grids and
+series of the charts (`gridFrom`, `pointsFrom`), so also from the heatmap, stats and correlation.
+When first and last capture are less than a minute apart nothing is cut. Summary, findings and raw
+tables are computed on all values.
+
+**Shared time window, cursor and markers.** All charts of the tab use `dpDomain()` (every dp-monitor
+sample and every reconstructed health time from the first capture) and the zoom range `state.range`; double click resets.
+Each chart registers its cursor line in `CURSORS`, so hovering one marks the time on all of them.
+`dpMarks()` builds the markers: peak time of each dataplane health flag, start of the longest run of
+each `PROC_CPU` flag, memory peak of the `MP_MEMORY*` flags, start of the commit windows and commit
+jobs. Kernel events have no UTC offset and are not marked.
+
+**Browser storage.** Layout, marker boxes, scale and chosen metrics are saved under
+`panosToolbox.tsf.dataplane.v1` (every access guarded; without storage the defaults apply). Panels
+a report does not have are kept in the saved layout. The Advanced box is still not remembered.
+
+**Dataplane health metrics.** Packet buffer & descriptors is one chart for one DP, one line per
+kind that has data (`hpkt`, `PKT_KINDS`); Busiest core (per-second / per-minute max) has one series
+per DP; CPU per core (per-second / per-minute max / per-minute avg) draws one series per core of the
+DP chosen in the panel, with All/None buttons. Session table utilization uses the per-second
+`session` value of the resource monitor when the capture has it, else the target-dp reading. For
+percentages ALL is the maximum across DPs.
 
 **Timestamp reconstruction.** The section time T is when the command ran. The rows of the
 per-minute table are newest first and each is a whole wall-clock minute: row i ends i
@@ -93,11 +125,11 @@ missing value is `null` and a missing table is `null`. The pure helpers (`second
 `minuteGrid`, `gridMax`, `mergeMax`, `sessionSeries`, `dphAvail`, between the
 `DPH-HELPERS-BEGIN`/`END` markers) are tested with node in `tests/test_tsf_charts.py`.
 
-**CPU per core heatmap** (below the chart, `drawHeat` in `JS_PERCORE`): one SVG per DP in the
-DP filter, core on the vertical axis and time on the horizontal axis, with the left and right
-margins of the line charts (the throughput chart takes the same right margin while the heatmap
-is shown) and the x range of the throughput chart (the zoom range, else its full extent), so
-the two line up. The `Source` select picks a grid of `coreGrid`: per-minute max (`mm`, default),
+**CPU per core heatmap** (`drawHeat` in `JS_PERCORE`): one SVG per DP in the DP filter of the
+samples table, core on the vertical axis and time on the horizontal axis, with the left and right
+margins of the line charts (they all take the same right margin when there is a heatmap) and the x
+range of the tab (the zoom range, else `dpDomain()`), so they line up at full width.
+The `Source` select picks a grid of `coreGrid`: per-minute max (`mm`, default),
 per-minute average (`ma`) or per-second (`s`); only sources with data are listed. The range is
 split into buckets of 2 px; `hmBucket` (a pure helper, tested with node) puts in each bucket
 the maximum of the cells that overlap it, a cell lasting 60 s or 1 s filling every bucket it
@@ -116,9 +148,9 @@ screen at 125% Windows scaling is about 1536 px) and its main column is capped a
 (`white-space:nowrap`) scroll inside their panel and never the whole page. The charts take the
 width of their container (at least 480 px).
 
-**Normal and Advanced view.** The tab bar shows the Dataplane, Management plane and System health
+**Normal and Advanced view.** The tab bar shows the Dataplane Analysis, Management plane and System health
 tabs by default (`NORMAL_TABS` in `JS_TABS`). The `Advanced` checkbox at the right end of the bar
-shows the other tabs, in this order: CPU load by group, POW performance, Interface Errors, Source
+shows the other tabs, in this order: POW performance, Interface Errors, Source
 coverage. The box is always unticked when the report opens; the choice is not stored. The device
 identity (hostname, model, PAN-OS, uptime, capture time from `show system info`) is shown in the
 report header, not in the Interface Errors tab. A report with no normal tab shows the advanced ones with the box ticked and disabled.

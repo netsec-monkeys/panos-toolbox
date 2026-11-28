@@ -216,10 +216,17 @@ def _delta(samples, th, mode="auto"):
     for c in counters[: th["top_counters"]]:
         top["series"][c["name"]] = [
             (parsed[i][1]["counters"].get(c["name"], {}).get("rate", 0)) for i in range(n)]
+    # every counter, sparse (sample index -> rate, zeros left out), so that any of them can be
+    # plotted in the page
+    sparse = {c["name"]: {str(i): r["counters"][c["name"]]["rate"]
+                          for i, (_, r, *_rest) in enumerate(parsed)
+                          if r["counters"].get(c["name"], {}).get("rate")}
+              for c in counters}
     for c in counters:
         del c["_rates"]
     nused = sum(used)
-    return {"samples": out_samples, "counters": counters, "top": top, "valid": nused,
+    return {"samples": out_samples, "counters": counters, "top": top, "rates": sparse,
+            "valid": nused,
             "excluded": n - nused, "foreign": sum(flags),
             "mode": {"requested": mode, "effective": effective, "reason": reason}}
 
@@ -360,16 +367,17 @@ def _resmon(samples, manifest):
             "t": s.t, "group_max_pct": m["group_max_pct"], "group_max_name": m["group_max_name"],
             "core_max": max(cmax.values()) if cmax else None,
             "core_avg": round(max(cavg.values()), 1) if cavg else None,
-            "util_max": m["util_max_60s"]})
+            "util_max": m["util_max_60s"], "groups": p["groups"]})
         out["last_groups"] = p["groups"]
         out["last_util"] = m["util_max_60s"]
-    out["heat"] = _cpu_heat(samples)
+    out["heat"] = _cpu_heat(samples, manifest.get("started_utc"))
     return out
 
 
 def _epoch(t):
-    return datetime.strptime(t, "%Y-%m-%dT%H:%M:%S.%fZ").replace(
-        tzinfo=timezone.utc).timestamp()
+    """Epoch seconds of a UTC stamp, with (samples) or without (manifest) a fraction."""
+    fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if "." in t else "%Y-%m-%dT%H:%M:%SZ"
+    return datetime.strptime(t, fmt).replace(tzinfo=timezone.utc).timestamp()
 
 
 def _throughput(samples, manifest):
@@ -442,11 +450,13 @@ def _throughput(samples, manifest):
     return out
 
 
-def _cpu_heat(samples, max_cells=8000):
+def _cpu_heat(samples, started=None, max_cells=8000):
     """Core x second CPU grid rebuilt from the per-second tables of ``resource-monitor``.
 
     Every sample holds the last 60 seconds, newest first (row i is the second i s before the
-    sample: verified on overlapping samples). Consecutive samples overlap when the interval is
+    sample: verified on overlapping samples). With more than one sample, the seconds before the
+    capture start (``started``, else the first sample) are left out: nothing else was collected
+    then. Consecutive samples overlap when the interval is
     shorter than 60 s, so the windows are chained: the shift between two samples is searched
     around the local clock difference as the one for which the overlapping rows match best (the
     local clock has a jitter of a second or two). Where two windows cover the same second, the
@@ -507,6 +517,17 @@ def _cpu_heat(samples, max_cells=8000):
                 sec_ = anchor - age
                 if sec_ not in d or age < d[sec_][0]:
                     d[sec_] = (age, v)
+    if len(wins) > 1:
+        try:
+            begin = _epoch(started or samples[0].t)
+        except ValueError:
+            begin = None
+        if begin is not None:
+            # second s covers [s - 1, s]: keep the ones that end after the start
+            slots = {c: {s_: v for s_, v in d.items() if s_ > int(begin)} for c, d in slots.items()}
+            slots = {c: d for c, d in slots.items() if d}
+            if not slots:
+                return None
     lo = min(min(d) for d in slots.values())
     hi = max(max(d) for d in slots.values())
     span = hi - lo + 1
@@ -658,7 +679,7 @@ def _findings(blob, th, reader):
         for o in bl["offenders"]:
             f.append(_finding("BACKLOG_OFFENDER", "critical",
                               f"Session {o['id']} holds {o['pct']}% of the ingress backlog",
-                              "show session id output is in the Ingress backlogs tab.",
+                              "show session id output is in the Dataplane Analysis tab.",
                               o["first_seen"]))
     for a in bl["special_tags"]:
         f.append(_finding("BACKLOG_SPECIAL_TAG", "info",
