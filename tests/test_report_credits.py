@@ -1,25 +1,29 @@
-"""The credits box (git repository, author and contributors) is in the header of every HTML report.
+"""The credits box (git repository and authors) is in the header of every HTML report.
 
 Standard library only; no device is contacted.
 """
 import re
+import shutil
+import subprocess
 
 import pytest
 
 from panos_toolbox.common.credits import (
-    AUTHOR_URL,
-    CONTRIBUTORS,
+    AUTHORS,
     CREDITS_CSS,
     CREDITS_HTML,
     CREDITS_PLACEHOLDER,
+    LOGO_DATA_URI,
+    LOGO_PATH,
     REPO_URL,
 )
+from panos_toolbox.common.report_theme import DEFAULT_THEME, THEME_JS, THEME_SWITCH_HTML
 from panos_toolbox.gp import report_template as gp_template
 from panos_toolbox.runtime import report_template as runtime_template
 from panos_toolbox.tsf import analyzer as tsf_analyzer
 from panos_toolbox.tsf import report_template as tsf_template
 
-LINKS = [REPO_URL, AUTHOR_URL] + [url for _, url in CONTRIBUTORS]
+LINKS = [REPO_URL] + [url for _, url in AUTHORS]
 
 PAGES = {
     "tsf report": tsf_template.TEMPLATE,
@@ -51,8 +55,40 @@ def test_credits_links_open_in_a_new_tab_without_opener():
         assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in CREDITS_HTML
 
 
-def test_contributors_are_named():
-    for name, url in CONTRIBUTORS:
-        assert f"<strong>{name}</strong>" in CREDITS_HTML
-        assert url.startswith("https://www.linkedin.com/in/")
-    assert "Manuel Vettorello" in CREDITS_HTML
+def test_authors_have_the_same_standing():
+    assert [name for name, _ in AUTHORS] == ["Alberto Bernardi", "Manuel Vettorello"]
+    for name, url in AUTHORS:
+        # Same markup for every author: bold name followed by the profile link.
+        assert (f'<span><strong>{name}</strong></span><a href="{url}" target="_blank" '
+                'rel="noopener noreferrer">LinkedIn &#8599;</a>') in CREDITS_HTML
+    assert "Contributor" not in CREDITS_HTML
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_every_report_has_the_logo_inline(name):
+    assert PAGES[name].count(f'src="{LOGO_DATA_URI}"') == 1, name
+    assert LOGO_PATH.read_bytes()[:3] == b"\xff\xd8\xff"
+
+
+@pytest.mark.parametrize("name", sorted(PAGES))
+def test_every_report_has_the_theme_switch_with_system_default(name):
+    page = PAGES[name]
+    assert page.count(THEME_SWITCH_HTML) == 1, name
+    assert page.count(THEME_JS) == 1, name
+    assert 'data-theme-set="system" aria-pressed="true"' in page
+    for key in ("light", "dark"):
+        assert f'data-theme-set="{key}" aria-pressed="false"' in page
+    assert ":root[data-theme=dark]" in page
+
+
+def test_default_theme_is_system():
+    assert DEFAULT_THEME == "system"
+    assert f"var mode='{DEFAULT_THEME}'" in THEME_JS
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_theme_script_is_valid_javascript(tmp_path):
+    js = tmp_path / "theme.js"
+    js.write_text(re.search(r"<script>(.*)</script>", THEME_JS, re.DOTALL).group(1), "utf-8")
+    res = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr

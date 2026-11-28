@@ -77,7 +77,8 @@ def test_hostile_values_are_inert():
         findings=[{"code": "X", "level": "warning", "title": HOSTILE, "text": HOSTILE + TOKENS,
                    "scope": "", "when": None, "refs": [HOSTILE], "count": 1}])
     blob["timeline"]["attempts"] = [attempt]
-    out = analyzer.render(blob)
+    # the static credits header carries its own script and the logo
+    out = analyzer.render(blob).replace(CREDITS_HTML, "")
     # nothing from the data can close the script element or open a comment inside it
     scripts = re.findall(r"<script>(.*?)</script>", out, re.DOTALL)
     assert len(scripts) == 1

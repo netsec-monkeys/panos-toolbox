@@ -25,6 +25,9 @@ panos-toolbox = "panos_toolbox.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"panos_toolbox.common" = ["assets/*.jpg"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

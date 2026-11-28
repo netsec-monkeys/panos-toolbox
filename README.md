@@ -124,6 +124,12 @@ counter names and column headers show the same glossary tooltip as the POW tab
 (`src/panos_toolbox/tsf/if_glossary.py`, with the same confidence codes). Reports with only interface
 data are written as `<name>_interfaces.html`; with POW data too, as `<name>_tsf.html`.
 
+## HTML reports
+
+Every report is one offline HTML file. Its header shows the organization logo, the credits and a
+**System / Light / Dark** theme switch; System (the default) follows the operating system, and the
+choice is remembered by the browser. Printing always uses the light theme.
+
 ## Layout
 
 ```
@@ -136,6 +142,7 @@ src/panos_toolbox/
   tsf/            offline TSF tools (analyzer.py, pow_perf.py, pow_glossary.py, interface_errors.py, if_glossary.py, report_*.py)
   gp/             offline GlobalProtect log tools (bundle.py, logs.py, client_config.py, timeline.py, checks.py, analyzer.py, report_*.py)
   runtime/        firewall sampling over SSH (capture.py, ssh.py, store.py) and its offline report (parse_*.py, analysis.py, analyzer.py, report_*.py)
+assets/branding/  organization logo (see its README)
 scripts/          zero-install launchers (run from a checkout)
 tests/            pytest suite (no real devices)
 docs/             contributor docs (docs/console/ for the console tool, docs/gp/ for the GlobalProtect analyzer, docs/runtime/ for the runtime analyzer)
@@ -153,8 +160,10 @@ ruff check .
 
 ## Credits
 
-- Author: [Alberto Bernardi](https://www.linkedin.com/in/alberto-bernardi/)
-- Contributor: [Manuel Vettorello](https://www.linkedin.com/in/manuel-vettorello/)
+Authors:
+
+- [Alberto Bernardi](https://www.linkedin.com/in/alberto-bernardi/)
+- [Manuel Vettorello](https://www.linkedin.com/in/manuel-vettorello/)
 
 ## License
 
