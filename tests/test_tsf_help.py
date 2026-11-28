@@ -71,7 +71,7 @@ def test_header_has_credits_links():
     tpl = analyzer.TEMPLATE
     head = tpl[tpl.index('<main>'):tpl.index('id="title"')]
     assert 'class="credits"' in head
-    for url in ('https://github.com/ilbernard/panos-toolbox',
+    for url in ('https://github.com/netsec-monkeys/panos-toolbox',
                 'https://www.linkedin.com/in/alberto-bernardi/'):
         assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in head
 

@@ -4,7 +4,7 @@ Standard library only: imported by the offline report tools (tsf, gp, runtime).
 The links are plain outbound anchors; the reports still load nothing external.
 """
 
-REPO_URL = "https://github.com/ilbernard/panos-toolbox"
+REPO_URL = "https://github.com/netsec-monkeys/panos-toolbox"
 AUTHOR_NAME = "Alberto Bernardi"
 AUTHOR_URL = "https://www.linkedin.com/in/alberto-bernardi/"
 
