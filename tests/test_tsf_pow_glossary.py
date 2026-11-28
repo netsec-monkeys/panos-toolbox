@@ -209,7 +209,7 @@ def test_report_embeds_tooltip_data_and_has_no_help_tab(tmp_path):
     # Offline page: nothing external is loaded. The only outbound links are the header credits.
     assert 'src="http' not in page and 'url(http' not in page
     assert sorted(re.findall(r'href="(http[^"]*)"', page)) == [
-        'https://github.com/ilbernard/panos-toolbox',
+        'https://github.com/netsec-monkeys/panos-toolbox',
         'https://www.linkedin.com/in/alberto-bernardi/',
     ]
 
