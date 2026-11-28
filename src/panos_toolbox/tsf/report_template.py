@@ -654,6 +654,18 @@ function dphAvail(detail, dps){
   if(any(d=>has(d.cma))) out.push('pc_ma');
   return out;
 }
+// The health tables reach back before the first capture: those values have nothing to be compared with, so the charts start at
+// the first capture. times = every capture and sample time; with less than a minute between first and last (one capture) the
+// history is all there is, and nothing is cut (null).
+function captureStart(times){
+  let lo=Infinity, hi=-Infinity; times.forEach(t=>{ if(t<lo) lo=t; if(t>hi) hi=t; });
+  return hi-lo>=REC_M ? lo : null;
+}
+const pointsFrom = (d, s) => s===null ? d : d.filter(p=>p.t>=s);
+function gridFrom(g, s){
+  if(s===null) return g; let i=0; while(i<g.t.length && g.t[i]<s) i++;
+  return {t:g.t.slice(i), cols:g.cols.map(c=>c.slice(i))};
+}
 // Heatmap buckets (see docs/tsf/charts.md). g = a core grid {t, cols} whose cell j covers the dur ms ending at t[j]. The range
 // [x0,x1] is split into nb equal buckets; every bucket of every core holds the MAXIMUM of the cells that overlap it (null = no
 // data, never 0), so a cell longer than a bucket fills all the buckets it covers.
@@ -813,11 +825,12 @@ function statsTable(t, series, u){
 // metric charts: one panel per metric, all over the same time window
 const usesHealth=m=>!!METRICS[m].h || (m==='util' && HAVAIL.includes('util'));
 // Health grids and series are built once per DP and kept (a redraw only filters them by the zoom range).
+const CAP_START=captureStart(D.samples.map(s=>s.t).concat(...HDPS.map(dp=>DH.series[dp].t)));
 const gridMemo={}, dpMemo={};
 function coreGrid(dp, g){
   const key=dp+'#'+g; if(gridMemo[key]) return gridMemo[key];
   const d=HD.by_dp[dp], ts=DH.series[dp].t, nc=DH.cores[dp].ids.length;
-  return gridMemo[key]=(g==='s' ? secondGrid(ts, d.cs, nc) : minuteGrid(d.k0, g==='mm'?d.cmm:d.cma, nc));
+  return gridMemo[key]=gridFrom(g==='s' ? secondGrid(ts, d.cs, nc) : minuteGrid(d.k0, g==='mm'?d.cmm:d.cma, nc), CAP_START);
 }
 function dpMetric(dp, m){
   const d=HD.by_dp[dp], ts=DH.series[dp].t, S=DH.series[dp], one=g=>gridCol(g,0), us=d.us||{}, um=d.um||{};
@@ -837,7 +850,7 @@ function dpFull(name, m){
   const key=name+'|'+m; if(dpMemo[key]) return dpMemo[key];
   let d;
   if(name==='ALL') d=mergeMax(SERIES.filter(x=>x!=='ALL').map(x=>dpFull(x,m)));
-  else if(HD && HD.by_dp[name]) d=dpMetric(name, m);
+  else if(HD && HD.by_dp[name]) d=pointsFrom(dpMetric(name, m), CAP_START);
   else if(m==='util') d=D.samples.filter(x=>x.dp===name).map(x=>({t:x.t, v:isNum(x.util)?x.util:null}));
   else d=[];
   return dpMemo[key]=d;
@@ -872,7 +885,7 @@ function mainUnit(m, ser){
   const vals=ser.flatMap(s=>realPts(s.d).map(p=>p.v));
   return m==='kbps'?scaleFor(vals):{div:1,unit:METRICS[m].unit};
 }
-// The time window of the tab: every dataplane sample and every reconstructed time of the health tables.
+// The time window of the tab: every dataplane sample and every reconstructed time of the health tables since the first capture.
 let domainMemo=null;
 function dpDomain(){
   if(domainMemo) return domainMemo;

@@ -75,8 +75,14 @@ the legend, hover and stats table give real values. With `nearest` the hover lis
 series, the sample closest to the pointer within 1.5 median intervals (at least 1/200 of the
 range).
 
+**Start at the first capture.** The per-second and per-minute tables reach back before the first
+capture; `captureStart` (the first sample or capture time) cuts those values from the grids and
+series of the charts (`gridFrom`, `pointsFrom`), so also from the heatmap, stats and correlation.
+When first and last capture are less than a minute apart nothing is cut. Summary, findings and raw
+tables are computed on all values.
+
 **Shared time window, cursor and markers.** All charts of the tab use `dpDomain()` (every dp-monitor
-sample and every reconstructed health time) and the zoom range `state.range`; double click resets.
+sample and every reconstructed health time from the first capture) and the zoom range `state.range`; double click resets.
 Each chart registers its cursor line in `CURSORS`, so hovering one marks the time on all of them.
 `dpMarks()` builds the markers: peak time of each dataplane health flag, start of the longest run of
 each `PROC_CPU` flag, memory peak of the `MP_MEMORY*` flags, start of the commit windows and commit

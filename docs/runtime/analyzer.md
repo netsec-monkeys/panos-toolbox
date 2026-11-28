@@ -138,6 +138,8 @@ its own collapsed help. Times are UTC.
 - **Resources** has a CPU heatmap (core x second) rebuilt from the overlapping 60 s tables of
   `show running resource-monitor`: samples are chained by matching the overlapping rows (rows
   are newest first), so the resolution is one second wherever the interval is at most 60 s.
+  The heatmap starts at the capture start: the older seconds of the first table are left out
+  (nothing else was collected then). A capture with a single sample keeps all its 60 seconds.
 - **Ingress backlogs** shows atomic and total usage, special tags (workgroups) and offending
   sessions with the `show session id` output.
 - Thresholds can be overridden with `--threshold KEY=VALUE` (repeatable); the keys are

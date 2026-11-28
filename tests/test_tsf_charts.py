@@ -228,3 +228,21 @@ def test_chart_help_mentions_the_reconstruction_and_the_new_metrics():
     for needle in ('Reconstructed timestamps', 'newest first', 'inferred', 'most recent capture',
                    'per-minute avg', 'Busiest core (per-second)'):
         assert needle in txt, needle
+
+
+def test_charts_start_at_the_first_capture():
+    # two captures 10 minutes apart: everything before the first one is cut
+    assert js('captureStart([600000,1200000,600000])') == 600000
+    out = js('(()=>{const g={t:[540000,599999,600000,660000],cols:[[1,2,3,4],[5,6,null,8]]};'
+             'return gridFrom(g, captureStart([600000,1200000]));})()')
+    assert out == {'t': [600000, 660000], 'cols': [[3, 4], [None, 8]]}
+    out = js('pointsFrom([{t:1,v:9},{t:600000,v:1}], 600000)')
+    assert out == [{'t': 600000, 'v': 1}]
+
+
+def test_single_capture_keeps_its_whole_history():
+    assert js('captureStart([600000])') is None
+    assert js('captureStart([600000,600000,630000])') is None
+    assert js('captureStart([])') is None
+    assert js('gridFrom({t:[1,2],cols:[[3,4]]}, null)') == {'t': [1, 2], 'cols': [[3, 4]]}
+    assert js('pointsFrom([{t:1,v:9}], null)') == [{'t': 1, 'v': 9}]

@@ -281,7 +281,9 @@ of <code>show running resource-monitor</code>. Each sample holds the last 60 sec
 consecutive samples overlap when the interval is shorter than 60 s: the report chains them
 by finding the shift at which the overlapping rows match (the local clock is only used as a
 starting point) and keeps one value per second. Seconds not covered by any sample stay grey
-("no data"), they are never drawn as 0.</p>
+("no data"), they are never drawn as 0. The map starts at the capture start: the older
+seconds of the first sample are left out, because nothing else was collected then (a capture
+with a single sample shows all its 60 seconds).</p>
 <ul>
 <li>The colour goes from white (0%) to red (100%); a cell with a dark outline is at or above
 <code>cpu_core_warn</code>. When the picture is wider than the screen each pixel column shows
