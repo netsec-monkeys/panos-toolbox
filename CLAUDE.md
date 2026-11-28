@@ -22,6 +22,9 @@ See `README.md` ("Layout" section) for the full tree. In short:
 - `src/panos_toolbox/common/`: config (environment and `.env`), logging, per-user paths.
   `common/credits.py` is the credits box (git repository, author and contributor links) at the top of every
   HTML report (TSF, TSF summary, GlobalProtect, runtime); edit the links there only.
+  It also inlines the organization logo (`common/assets/`, masters in `assets/branding/`) and the
+  Light/Dark/System switch of `common/report_theme.py` (default: system). A new light surface or
+  hard-coded colour in a report needs its dark override in `report_theme.py`.
 - `tests/`: pytest suite. `scripts/`: zero-install launchers.
 
 ## Console tool (Panorama GUI)

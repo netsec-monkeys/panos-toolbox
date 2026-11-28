@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from runtime_synthetic import build_capture
 
+from panos_toolbox.common.credits import CREDITS_HTML
 from panos_toolbox.runtime import analysis, analyzer, report_help
 from panos_toolbox.runtime.report_template import TEMPLATE
 
@@ -89,7 +90,8 @@ def test_hostile_values_are_inert(tmp_path):
     blob["meta"]["folder"] = HOSTILE
     blob["meta"]["warnings"] = [HOSTILE]
     blob["backlog"]["offenders"][0]["detail"] = HOSTILE
-    page = analyzer.render(blob)
+    # the static credits header carries its own script and the logo
+    page = analyzer.render(blob).replace(CREDITS_HTML, "")
     assert len(re.findall(r"<script>", page)) == 1 and "<img" not in page
     js = script_of(page)
     assert "<!--" not in js and " " not in js and "</script" not in js

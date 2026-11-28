@@ -13,6 +13,7 @@ import tarfile
 
 import pytest
 
+from panos_toolbox.common.credits import CREDITS_HTML
 from panos_toolbox.tsf import analyzer, correlations, log_events, system_health
 from panos_toolbox.tsf.correlations import evaluate_correlations, names_match, normalize_name
 
@@ -201,7 +202,7 @@ def test_report_contains_group_check_and_finding(tmp_path):
     assert sysv['correlations']['items'][0]['status'] == 'confirmed'
     assert 'sysDetailCrashLink' in out and 'crash_link:sysDetailCrashLink' in out
     assert '<code>CRASH_LINK</code>' in out and 'Not-running processes vs kernel crashes' in out
-    assert not re.search(r'\{[a-z_]+\}', out.split('<body', 1)[1].split('<script', 1)[0])
+    assert not re.search(r'\{[a-z_]+\}', out.replace(CREDITS_HTML, '').split('<body', 1)[1].split('<script', 1)[0])
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not available')
