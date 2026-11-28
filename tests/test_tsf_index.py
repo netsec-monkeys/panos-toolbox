@@ -6,6 +6,7 @@ import re
 import tarfile
 from pathlib import Path
 
+from panos_toolbox.common.credits import CREDITS_HTML
 from panos_toolbox.tsf import analyzer
 
 DATA = Path(__file__).parent / 'data'
@@ -30,7 +31,8 @@ def test_title_heading_and_new_columns():
     for col in ('TSF', 'Analysis', 'Modules', 'Findings', 'Samples', 'Start', 'End', 'Peak',
                 'Warnings'):
         assert f'<th>{col}</th>' in page
-    assert '<link' not in page and 'src=' not in page
+    data = page.replace(CREDITS_HTML, '')  # the static header carries the logo and a script
+    assert '<link' not in data and 'src=' not in data
 
 
 def test_mixed_rows_status_badges_counts_and_missing_throughput():
@@ -71,6 +73,7 @@ def test_escaping():
     evil = '<script>alert(1)</script>"&'
     page = analyzer.render_index([row(evil, analysis='partial', analysis_reason='"><img src=x>',
                                       peak='<b>', file='a"b.html')])
+    page = page.replace(CREDITS_HTML, '')  # the static header carries the logo and a script
     assert '<script>' not in page and '<img' not in page and '<b>' not in page
     assert '&lt;script&gt;' in page and 'href="a&quot;b.html"' in page
 
