@@ -153,6 +153,8 @@ See [docs/adding-a-tool.md](docs/adding-a-tool.md) to add a script.
 
 ## Development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the shared workflow.
+
 ```bash
 pytest
 ruff check .

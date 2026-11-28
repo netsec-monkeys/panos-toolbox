@@ -1,0 +1,52 @@
+# panos-toolbox: STATUS
+
+Updated: 2026-11-28. **Single restart point**: read this file first and open other documents
+only for detail. State of `develop`, at most one page. Rules: `.claude/rules/memory.md`.
+Running tasks: open pull requests and their `claude/work/` notes.
+
+## Now
+
+- `main` and `develop` have identical content (897 tests passed on 2026-11-28).
+- Latest: equal author credits, System/Light/Dark report themes (`common/report_theme.py`),
+  organization logo (`common/assets/`, masters in `assets/branding/`).
+- Reports were checked in Chrome with synthetic data only.
+- Next: verification on real TSFs and captures.
+
+## Tools
+
+| Tool | State | Next step |
+|---|---|---|
+| tsf-analyzer | in `main`, includes Dataplane Analysis | verify on real TSFs |
+| gp-analyzer | phases 1 and 2 in `main` | more bundles for flows never seen |
+| runtime-analyzer | in `main` (session dump, `--foreign-samples`, new report) | verify the report on a real capture; record the lab validation |
+| Panorama console | see `docs/console/roadmap.md` | pre-reboot check, version report, optional TLS pinning |
+
+## Open points
+
+**license**: `README.md` says AGPL-3.0, `pyproject.toml` says GPL-3.0-or-later: align.
+
+**tsf**: global counters over time postponed (need an anonymised `dp-monitor` extract to see
+whether periodic snapshots exist). Kernel events without offset have no marker. Size and speed
+of the new tab on large TSFs not measured. Multi-DP not verified (needs a PA-5200/7000 TSF);
+order of the 15 per-second values; POW/Interfaces findings counted per row; origin of the 898
+commit windows (PA-5410); non-core files counted in `CORE_FILES`; no threshold in the
+per-minute average heatmap; dataplane table wide at 1536 px. Summary, findings and raw tables
+still use only the history before the first capture (charts do not).
+
+**console**: decide on Internet calls for the version report (proposal: only on explicit
+action); `docs/tsf/roadmap.md` plan not saved yet.
+
+**gp**: never seen: SSL fallback, macOS/Linux, a complete SAML client bundle. 33 abandoned
+attempts on the first sample not re-checked; the 100% agreement on the second validation bundle
+is only partly covered by the review; real host names can appear in the report; a `--redact`
+option is possible.
+
+**runtime**: to verify on a lab: text of `show session inflight_monitoring status`; row order
+of `resource-monitor`; external delta sampler; inflight warning, sorting, filters, tooltips.
+Real offenders and extended PBP tested with synthetic data only. HTML size and zoom on large
+captures not measured. Postponed: XML API (also via Panorama), physical firewall.
+
+## Constraints to keep (runtime)
+
+- Inflight monitoring: `yes` at the start, always `no` at the end, warn if not confirmed.
+- `show session id` only for real `ingress-backlogs` offenders (id < 2^31), not PBP sessions.

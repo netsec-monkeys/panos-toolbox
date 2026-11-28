@@ -17,7 +17,7 @@ console = ["pan-os-python", "PySide6"]
 scm = ["pan-scm-sdk; python_version >= '3.10'"]
 runtime = ["paramiko"]
 all = ["pan-os-python", "PySide6", "paramiko", "pan-scm-sdk; python_version >= '3.10'"]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "ruff==0.16.9"]
 
 [project.scripts]
 panos-toolbox = "panos_toolbox.cli:main"

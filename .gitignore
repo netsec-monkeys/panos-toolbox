@@ -14,3 +14,8 @@ dist/
 output/
 # runtime captures (real hostnames, IPs and serials)
 runtime_*/
+
+# personal Claude files and local worktrees
+CLAUDE.local.md
+.claude/settings.local.json
+.worktrees/
