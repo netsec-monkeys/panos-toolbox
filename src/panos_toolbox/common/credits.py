@@ -1,4 +1,4 @@
-"""Credits box shown at the top of every HTML report (git repository and author).
+"""Credits box shown at the top of every HTML report (git repository, author, contributors).
 
 Standard library only: imported by the offline report tools (tsf, gp, runtime).
 The links are plain outbound anchors; the reports still load nothing external.
@@ -7,12 +7,16 @@ The links are plain outbound anchors; the reports still load nothing external.
 REPO_URL = "https://github.com/netsec-monkeys/panos-toolbox"
 AUTHOR_NAME = "Alberto Bernardi"
 AUTHOR_URL = "https://www.linkedin.com/in/alberto-bernardi/"
+# (name, profile URL), in the order shown in the box.
+CONTRIBUTORS = (
+    ("Manuel Vettorello", "https://www.linkedin.com/in/manuel-vettorello/"),
+)
 
 # Placeholder in the report markup, replaced with CREDITS_HTML when the template is assembled.
 CREDITS_PLACEHOLDER = "__CREDITS__"
 
 CREDITS_CSS = (
-    ".credits{float:right;display:flex;align-items:center;gap:10px;margin:0 0 8px 16px;"
+    ".credits{float:right;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:10px;margin:0 0 8px 16px;"
     "padding:8px 12px;background:#e8f2f6;border:1px solid #b9d6e1;border-left:4px solid #1f6f8b;"
     "border-radius:6px;font-size:13px;line-height:1.45;color:#1c2530}\n"
     ".credits strong{color:#1f6f8b}\n"
@@ -24,9 +28,18 @@ CREDITS_CSS = (
     ".credits a{background:none;color:#1c2530;text-decoration:underline}}\n"
 )
 
+
+
+def _link(url: str, label: str) -> str:
+    return f'<a href="{url}" target="_blank" rel="noopener noreferrer">{label} &#8599;</a>'
+
+
+_CONTRIBUTORS_HTML = "".join(
+    f'<span>Contributor: <strong>{name}</strong></span>{_link(url, "LinkedIn")}'
+    for name, url in CONTRIBUTORS)
+
 CREDITS_HTML = (
     '<div class="credits" id="credits"><span>Generated with <strong>panos-toolbox</strong> by '
-    f'<strong>{AUTHOR_NAME}</strong></span>'
-    f'<a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">Git repository &#8599;</a>'
-    f'<a href="{AUTHOR_URL}" target="_blank" rel="noopener noreferrer">LinkedIn &#8599;</a></div>\n'
+    f'<strong>{AUTHOR_NAME}</strong></span>{_link(AUTHOR_URL, "LinkedIn")}'
+    f'{_CONTRIBUTORS_HTML}{_link(REPO_URL, "Git repository")}</div>\n'
 )
