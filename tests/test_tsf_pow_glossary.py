@@ -211,6 +211,7 @@ def test_report_embeds_tooltip_data_and_has_no_help_tab(tmp_path):
     assert sorted(re.findall(r'href="(http[^"]*)"', page)) == [
         'https://github.com/netsec-monkeys/panos-toolbox',
         'https://www.linkedin.com/in/alberto-bernardi/',
+        'https://www.linkedin.com/in/manuel-vettorello/',
     ]
 
 
