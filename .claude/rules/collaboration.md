@@ -52,9 +52,9 @@ Memory rules are in `memory.md` (same folder).
   green tests and the user's go-ahead. If `develop` moved in between, update and test again.
 - Release: pull request `develop` -> `main`, merged **only on Alberto's explicit say**.
 
-No server-side branch protection is assumed: GitHub may allow a direct push or an unreviewed
-merge, so these rules are the guard. Before any merge, check that the other maintainer's
-approval and a green `tests` check are really there.
+GitHub rulesets (`protect-develop`, `protect-main`) require a pull request, one approval of
+the latest push, resolved conversations, merge commits and green checks, with no bypass. Never
+try to work around them: if a merge is blocked, tell the user what is missing.
 
 ## What needs no confirmation
 
