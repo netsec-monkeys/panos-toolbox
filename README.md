@@ -126,9 +126,10 @@ data are written as `<name>_interfaces.html`; with POW data too, as `<name>_tsf.
 
 ## HTML reports
 
-Every report is one offline HTML file. Its header shows the organization logo, the credits and a
-**System / Light / Dark** theme switch; System (the default) follows the operating system, and the
-choice is remembered by the browser. Printing always uses the light theme.
+Every report is one offline HTML file. At the top it has a **System / Light / Dark** theme switch;
+System (the default) follows the operating system, and the choice is remembered by the browser.
+Below it, the credits box with the organization logo stays visible while scrolling, see-through
+until pointed at. Printing always uses the light theme.
 
 ## Layout
 
