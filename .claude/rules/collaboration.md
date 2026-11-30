@@ -56,6 +56,17 @@ GitHub rulesets (`protect-develop`, `protect-main`) require a pull request, one 
 the latest push, resolved conversations, merge commits and green checks, with no bypass. Never
 try to work around them: if a merge is blocked, tell the user what is missing.
 
+## Temporary exception: single maintainer
+
+Until the second maintainer has joined the repository, the rulesets require no approval.
+Pull requests, green checks, resolved conversations and merge commits stay mandatory.
+A maintainer may merge their own pull request, only on their explicit go-ahead.
+`develop` -> `main` still needs Alberto's explicit say.
+This overrides the review and approval rules in this file and in `CONTRIBUTING.md`.
+When the second maintainer joins: restore the approval settings of both rulesets (one
+approval, approval of the latest push, extra approval for unattributed changes) and remove
+this section.
+
 ## What needs no confirmation
 
 Commits and pushes on the user's own feature branch, and opening or updating its draft pull
