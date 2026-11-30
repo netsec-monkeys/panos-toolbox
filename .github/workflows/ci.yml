@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Qt system libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - name: Install
+        run: pip install -e '.[console,runtime,dev]'
+      - name: Tests
+        run: pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Ruff (advisory until the existing findings are fixed)
+        run: ruff check
+        continue-on-error: true
+
+  work-notes:
+    # A pull request that is ready for review into develop must have closed its work note.
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No open work note
+        run: |
+          left=$(find claude/work -name '*.md' ! -name TEMPLATE.md)
+          if [ -n "$left" ]; then
+            echo "::error::Fold these notes into claude/STATUS.md and delete them: $left"
+            exit 1
+          fi
