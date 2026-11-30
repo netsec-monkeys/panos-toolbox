@@ -1,14 +1,14 @@
 # panos-toolbox: STATUS
 
-Updated: 2026-11-28. **Single restart point**: read this file first and open other documents
+Updated: 2026-11-30. **Single restart point**: read this file first and open other documents
 only for detail. State of `develop`, at most one page. Rules: `.claude/rules/memory.md`.
 Running tasks: open pull requests and their `claude/work/` notes.
 
 ## Now
 
-- `main` and `develop` have identical content (897 tests passed on 2026-11-28).
-- Latest: equal author credits, System/Light/Dark report themes (`common/report_theme.py`),
-  organization logo (`common/assets/`, masters in `assets/branding/`).
+- `develop` is ahead of `main`, not released yet (901 tests passed on 2026-11-30).
+- Latest: compact credits box that follows the scroll, see-through, with the System/Light/Dark
+  switch (`common/report_theme.py`) detached at the top of the reports.
 - Reports were checked in Chrome with synthetic data only.
 - Next: verification on real TSFs and captures.
 
@@ -22,8 +22,6 @@ Running tasks: open pull requests and their `claude/work/` notes.
 | Panorama console | see `docs/console/roadmap.md` | pre-reboot check, version report, optional TLS pinning |
 
 ## Open points
-
-**license**: `README.md` says AGPL-3.0, `pyproject.toml` says GPL-3.0-or-later: align.
 
 **tsf**: global counters over time postponed (need an anonymised `dp-monitor` extract to see
 whether periodic snapshots exist). Kernel events without offset have no marker. Size and speed

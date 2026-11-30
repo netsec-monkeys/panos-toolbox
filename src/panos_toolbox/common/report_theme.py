@@ -1,7 +1,7 @@
 """Light / dark / system theme of the HTML reports (switch, dark palette, script).
 
-Standard library only. The pieces are assembled into the credits box (``common/credits.py``),
-which every report already includes.
+Standard library only. The pieces are assembled by ``common/credits.py``, which every report
+already includes.
 
 The reports are written with the light palette. The dark theme is a set of overrides that apply
 when the root element has ``data-theme="dark"``; "system" follows ``prefers-color-scheme``. Most
@@ -80,8 +80,9 @@ _RULES = (
     ((".credits",),
      ("background:#182a33;border-color:#2c4a58;border-left-color:#4fb3d4;"
       "color:var(--ink)")),
-    ((".credits strong",), "color:#4fb3d4"),
-    (("#credits a",), "color:#fff"),
+    (("#credits a.repo",), "color:#4fb3d4"),
+    (("#credits a.profile",), "color:#fff"),
+    ((".themebar",), "color:var(--ink)"),
     # SVG charts
     (('svg [fill="#5d6b7a"]',), "fill:var(--mute)"),
     (('svg [stroke="#5d6b7a"]',), "stroke:var(--mute)"),

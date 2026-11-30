@@ -1,4 +1,4 @@
-"""The credits box (git repository and authors) is in the header of every HTML report.
+"""The credits box (git repository and authors) and the theme switch are in every HTML report.
 
 Standard library only; no device is contacted.
 """
@@ -12,6 +12,7 @@ from panos_toolbox.common.credits import (
     AUTHORS,
     CREDITS_CSS,
     CREDITS_HTML,
+    CREDITS_JS,
     CREDITS_PLACEHOLDER,
     LOGO_DATA_URI,
     LOGO_PATH,
@@ -55,12 +56,29 @@ def test_credits_links_open_in_a_new_tab_without_opener():
         assert f'href="{url}" target="_blank" rel="noopener noreferrer"' in CREDITS_HTML
 
 
+def test_repository_name_is_the_repository_link():
+    assert (f'<a class="repo" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">'
+            'panos-toolbox</a>') in CREDITS_HTML
+    assert "Git repository" not in CREDITS_HTML
+
+
+def test_theme_switch_is_outside_the_credits_box():
+    assert CREDITS_HTML.index(THEME_SWITCH_HTML) < CREDITS_HTML.index('id="credits"')
+    assert f'<div class="themebar">{THEME_SWITCH_HTML}</div>' in CREDITS_HTML
+
+
+def test_credits_box_follows_the_scroll_and_fades():
+    assert "position:sticky" in CREDITS_CSS
+    assert ".credits.scrolled{opacity:" in CREDITS_CSS
+    assert CREDITS_HTML.count(CREDITS_JS) == 1
+
+
 def test_authors_have_the_same_standing():
     assert [name for name, _ in AUTHORS] == ["Alberto Bernardi", "Manuel Vettorello"]
     for name, url in AUTHORS:
         # Same markup for every author: bold name followed by the profile link.
-        assert (f'<span><strong>{name}</strong></span><a href="{url}" target="_blank" '
-                'rel="noopener noreferrer">LinkedIn &#8599;</a>') in CREDITS_HTML
+        assert (f'<li><strong>{name}</strong><a class="profile" href="{url}" target="_blank" '
+                'rel="noopener noreferrer">LinkedIn &#8599;</a></li>') in CREDITS_HTML
     assert "Contributor" not in CREDITS_HTML
 
 
@@ -87,8 +105,9 @@ def test_default_theme_is_system():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
-def test_theme_script_is_valid_javascript(tmp_path):
-    js = tmp_path / "theme.js"
-    js.write_text(re.search(r"<script>(.*)</script>", THEME_JS, re.DOTALL).group(1), "utf-8")
+@pytest.mark.parametrize("script", [THEME_JS, CREDITS_JS], ids=["theme", "credits"])
+def test_scripts_are_valid_javascript(tmp_path, script):
+    js = tmp_path / "script.js"
+    js.write_text(re.search(r"<script>(.*)</script>", script, re.DOTALL).group(1), "utf-8")
     res = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
