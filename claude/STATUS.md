@@ -1,14 +1,14 @@
 # panos-toolbox: STATUS
 
-Updated: 2026-11-30. **Single restart point**: read this file first and open other documents
+Updated: 2026-12-01. **Single restart point**: read this file first and open other documents
 only for detail. State of `develop`, at most one page. Rules: `.claude/rules/memory.md`.
 Running tasks: open pull requests and their `claude/work/` notes.
 
 ## Now
 
-- `develop` is ahead of `main`, not released yet (901 tests passed on 2026-11-30).
-- Latest: compact credits box that follows the scroll, see-through, with the System/Light/Dark
-  switch (`common/report_theme.py`) detached at the top of the reports.
+- `develop` is ahead of `main`, not released yet (902 tests passed on 2026-12-01).
+- Latest: runtime report lists every POW function with calls (top 12 first, Show all, name
+  filter, total microseconds).
 - Reports were checked in Chrome with synthetic data only.
 - Next: verification on real TSFs and captures.
 

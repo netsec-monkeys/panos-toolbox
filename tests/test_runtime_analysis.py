@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from runtime_synthetic import build_capture, iface_text
 
@@ -6,6 +7,7 @@ from panos_toolbox.runtime.analysis import (
     RT_THRESHOLDS,
     _cpu_heat,
     _delta,
+    _pow,
     _throughput,
     analyze,
 )
@@ -37,7 +39,23 @@ def test_pow_intervals_use_ac_differences(tmp_path):
     assert len(p["intervals"]) == 3
     # avg per interval = delta ac-total-us / delta ac-count = 11 us for flow_fastpath
     assert p["groups"]["flow_fastpath"]["avg_us"] == [11.0, 11.0, 11.0]
-    assert "dfa_match" in p["funcs"] and len(p["funcs"]) <= RT_THRESHOLDS["top_pow_funcs"]
+    f = p["funcs"]["dfa_match"]
+    assert (f["calls"], f["total_us"], f["max_avg"], f["mean_avg"]) == (9_000_000, 33_000_000, 3.67, 3.67)
+    assert p["top_funcs"] == RT_THRESHOLDS["top_pow_funcs"]
+
+
+def test_pow_keeps_every_function_with_calls():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    group = head.replace("func", "group", 1) + "\nflow_np 1 1.0 1 1 1 1.0 1 1\n\n" + head
+
+    def sample(k):
+        rows = [f"f{i:02d} 9 1.0 1 1 9 1.0 {100 * k} {100 * k * (i + 1)}" for i in range(30)]
+        rows.append("idle 9 1.0 1 1 9 1.0 5 50")  # no new calls: left out
+        return SimpleNamespace(t=f"t{k}", text="\n".join([group, *rows]))
+
+    out = _pow([sample(1), sample(2), sample(3)], {**RT_THRESHOLDS, "top_pow_funcs": 3})
+    assert list(out["funcs"]) == [f"f{i:02d}" for i in range(29, -1, -1)]
+    assert out["funcs"]["f29"]["total_us"] == 6000 and out["top_funcs"] == 3
 
 
 def test_delta_aggregation_and_late_counter(tmp_path):

@@ -117,6 +117,10 @@ its own collapsed help. Times are UTC.
 - The POW "average time per call by group" chart has a scale selector: auto (logarithmic with
   every group shown, linear for one group), logarithmic or linear. The groups span about five
   orders of magnitude, so the log scale is the useful one for the overview.
+- The POW function table lists every function with at least one new call, ranked by total
+  microseconds (increase of `ac-total-us` over all intervals). It starts with the top 12
+  (`--threshold top_pow_funcs=N` changes that), has a **Show all** switch and a name filter
+  that searches all of them.
 - **Counters** aggregates the delta counters over the capture; rates are the firewall's own.
   Delta samples in which another client reset the global baseline (`DELTA_FOREIGN_SAMPLER`)
   cover only the slice since that read. `runtime report --foreign-samples` decides what to do

@@ -616,6 +616,32 @@ function renderFindings(){
 
 JS_POW = r'''
 // ================= POW
+// Every function with calls; the top ones by total time are shown first. A name filter searches all of them.
+function powFuncs(rows, top){
+  const tab = dataTable([
+    {k:'name', label:'Function', cls:'mono'},
+    {k:'total_us', label:'Total \u00b5s', cls:'r', num:true, cell:r => fmtN(r.total_us)},
+    {k:'max_avg', label:'Max avg-us', cls:'r', num:true, cell:r => fmtX(r.max_avg)},
+    {k:'mean_avg', label:'Mean avg-us', cls:'r', num:true, cell:r => fmtX(r.mean_avg)},
+    {k:'calls', label:'Calls (sum of intervals)', cls:'r', num:true, cell:r => String(r.calls)},
+    {k:'max_us', label:'Max-us (reported)', cls:'r', num:true, cell:r => String(r.max_us)}], rows, {sort:'total_us', dir:-1, cls:'auto'});
+  let all = false, q = '';
+  const apply = () => tab.setFilter(q ? r => r.name.toLowerCase().includes(q) : all ? null : r => r.rank < top);
+  const inp = E('input', {type:'search', size:'28', placeholder:'Filter functions by name', 'aria-label':'Filter functions by name'});
+  inp.addEventListener('input', () => { q = inp.value.trim().toLowerCase(); apply(); });
+  const bar = E('div', {class:'bar'}, inp);
+  if(rows.length > top){
+    const seg = E('div', {class:'seg', role:'group', 'aria-label':'Functions shown'});
+    [[false, 'Top ' + top], [true, 'Show all (' + rows.length + ')']].forEach(([v, label]) => {
+      const b = E('button', {type:'button', 'aria-pressed':String(v === all), text:label});
+      b.addEventListener('click', () => { all = v; seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); apply(); });
+      seg.appendChild(b);
+    });
+    bar.appendChild(seg);
+  }
+  apply();
+  return E('div', null, bar, tab.el);
+}
 function renderPow(){
   const root = clear($('#b-pow'));
   const iv = POW.intervals || [], T = iv.map(ms), groups = POW.groups || {}, funcs = POW.funcs || {};
@@ -644,16 +670,10 @@ function renderPow(){
     gb.appendChild(holder); show('*');
   }
   root.appendChild(gb);
-  const fn = Object.keys(funcs).map(n => {
-    const f = funcs[n], v = f.avg_us.filter(isNum), c = f.count.filter(isNum);
-    return {name:n, max_avg:v.length ? Math.max(...v) : null, mean_avg:v.length ? v.reduce((a, b) => a + b, 0) / v.length : null,
-      calls:c.reduce((a, b) => a + b, 0), max_us:Math.max(...f.max_us.filter(isNum), 0)};
-  });
-  root.appendChild(sub('Top functions by total time', 'pow_funcs', fn.length ? dataTable([
-    {k:'name', label:'Function', cls:'mono'}, {k:'max_avg', label:'Max avg-us', cls:'r', num:true, cell:r => fmtX(r.max_avg)},
-    {k:'mean_avg', label:'Mean avg-us', cls:'r', num:true, cell:r => fmtX(r.mean_avg)},
-    {k:'calls', label:'Calls (sum of intervals)', cls:'r', num:true, cell:r => String(r.calls)},
-    {k:'max_us', label:'Max-us (reported)', cls:'r', num:true, cell:r => String(r.max_us)}], fn, {sort:'calls', dir:-1, cls:'auto'}).el : noData()));
+  const fn = Object.keys(funcs).map(n => Object.assign({name:n}, funcs[n]))
+    .sort((a, b) => b.total_us - a.total_us || (a.name < b.name ? -1 : 1));
+  fn.forEach((r, i) => { r.rank = i; });
+  root.appendChild(sub('Functions by total time', 'pow_funcs', fn.length ? powFuncs(fn, POW.top_funcs) : noData()));
 }
 '''
 
