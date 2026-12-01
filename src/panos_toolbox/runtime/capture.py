@@ -418,9 +418,10 @@ def build_parser() -> argparse.ArgumentParser:
         prog="panos-toolbox runtime capture",
         description="Sample a PAN-OS firewall over SSH and store the raw outputs "
                     "(then run 'panos-toolbox runtime report' on the folder).")
-    ap.add_argument("--host", required=True)
-    ap.add_argument("--user", required=True)
-    ap.add_argument("--port", type=int, default=22)
+    ap.add_argument("--host", required=True, help="firewall management IP address or name")
+    ap.add_argument("--user", required=True,
+                    help="SSH user name (the password is never taken on the command line)")
+    ap.add_argument("--port", type=int, default=22, help="SSH port (default 22)")
     ap.add_argument("--key-file", help="SSH private key (the password is asked otherwise)")
     ap.add_argument("--accept-new-hostkey", action="store_true",
                     help="trust an unknown SSH host key (default: reject)")
@@ -430,7 +431,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="seconds between fast ticks (default interval/6, minimum 1)")
     ap.add_argument("--duration", type=float, default=120.0,
                     help="total seconds to sample (default 120; 0 = until Ctrl+C)")
-    ap.add_argument("--max-cycles", type=int, default=0, help="stop after N full cycles")
+    ap.add_argument("--max-cycles", type=int, default=0, help="stop after N full cycles (default 0 = no limit)")
     ap.add_argument("--pow-all", action="store_true",
                     help="also run 'debug dataplane pow performance all' (histograms)")
     ap.add_argument("--no-inflight-monitoring", action="store_true",
@@ -450,10 +451,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--sessions-pause", type=float, default=0.2,
                     help="seconds to wait between pages of the session dump (default 0.2)")
     ap.add_argument("--no-compress", action="store_true", help="write plain text raw files")
-    ap.add_argument("--outdir", default=".", help="where the capture folder is created")
+    ap.add_argument("--outdir", default=".", help="where the capture folder is created (default: current folder)")
     ap.add_argument("--no-report", action="store_true",
                     help="do not build the HTML report when the capture ends")
-    ap.add_argument("--open", action="store_true", help="open the report in the browser")
+    ap.add_argument("--open", action="store_true", help="open the report in the default browser")
     return ap
 
 
