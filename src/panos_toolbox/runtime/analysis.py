@@ -12,8 +12,10 @@
                the delta baseline (``foreign``) depends on ``mode``: exclude, include, rescale or
                auto (see :func:`_delta`)
 ``pow``        per-interval figures from differences of the ``ac-*`` columns: ``intervals``,
-               ``groups`` and ``funcs`` (``avg_us``, ``count``, ``max_us`` series), plus the
-               evaluation banner of the last sample
+               ``groups`` (``avg_us``, ``count``, ``max_us`` series), ``funcs`` (one summary
+               per function with calls: ``total_us``, ``max_avg``, ``mean_avg``, ``calls``,
+               ``max_us``), ``top_funcs`` (rows shown first) and the evaluation banner of the
+               last sample
 ``backlog``    ``available``, ``series`` (atomic/total per slot and DP), ``special_tags``,
                ``offenders`` (with the ``show session id`` output)
 ``pbp``        ``available``, congestion ``series``, ``latency`` series, last table ``entries``
@@ -239,10 +241,21 @@ def _pow_rows(sample):
         return None
 
 
+def _pow_func_summary(ser, total_us):
+    """One table row per function: the page does not plot functions, so no time series."""
+    avg = [v for v in ser["avg_us"] if v is not None]
+    return {"total_us": total_us,
+            "max_avg": max(avg) if avg else None,
+            "mean_avg": round(sum(avg) / len(avg), 2) if avg else None,
+            "calls": sum(v for v in ser["count"] if v is not None),
+            "max_us": max((v for v in ser["max_us"] if v is not None), default=0)}
+
+
 def _pow(samples, th):
     parsed = [(s, _pow_rows(s)) for s in samples]
     parsed = [(s, p) for s, p in parsed if p and pow_perf.has_data(p)]
-    out = {"intervals": [], "groups": {}, "funcs": {}, "banner": []}
+    out = {"intervals": [], "groups": {}, "funcs": {}, "banner": [],
+           "top_funcs": max(0, int(th["top_pow_funcs"]))}
     if not parsed:
         return out
     prev = None
@@ -275,8 +288,8 @@ def _pow(samples, th):
                     ser["count"].append(d["count"])
                     ser["max_us"].append(d["max_us"])
         prev = (groups, funcs)
-    keep = sorted(totals_f, key=lambda n: -totals_f[n])[: th["top_pow_funcs"]]
-    out["funcs"] = {n: out["funcs"][n] for n in keep if n in out["funcs"]}
+    keep = sorted(totals_f, key=lambda n: (-totals_f[n], n))  # every function with calls
+    out["funcs"] = {n: _pow_func_summary(out["funcs"][n], totals_f[n]) for n in keep}
     try:
         out["banner"] = pow_perf.evaluate(parsed[-1][1]).get("banner", [])
     except Exception:  # noqa: BLE001

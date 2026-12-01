@@ -25,7 +25,7 @@ SECTION_TITLES = {
     "flagref": "Flag reference",
     "pow": "POW",
     "pow_groups": "POW groups over time",
-    "pow_funcs": "POW top functions",
+    "pow_funcs": "POW functions",
     "counters": "Counters",
     "ct_table": "Aggregated counters",
     "ct_rates": "Counter rates",
@@ -120,9 +120,12 @@ below and a ten-fold change looks the same wherever it happens. A single group i
 <i>linear</i> by default. The selector forces either. On the log scale an interval with no
 calls (average 0 or empty) is a gap, because zero cannot be drawn.</p>""",
     "pow_funcs": """
-<p>The functions that used the most total time over the capture (the number is limited by
-<code>top_pow_funcs</code>). Columns show the largest and the mean of the per-interval
-averages and the total number of calls. Click a column header to sort.</p>""",
+<p>Every function that had at least one new call during the capture, ranked by
+<b>Total &micro;s</b>: the increase of <code>ac-total-us</code> summed over all intervals.
+The table starts with the top ones (<code>top_pow_funcs</code>); <b>Show all</b> lists the rest,
+and the name filter always searches every function. Sorting a column reorders the rows
+currently shown. The other columns are the largest and the mean of the per-interval
+averages, the total number of calls and the largest <code>max-us</code> reported.</p>""",
     "counters": """
 <p>Global counters from <code>show counter global filter delta yes</code>. The firewall
 prints the change since the previous request together with the elapsed time and a rate per
