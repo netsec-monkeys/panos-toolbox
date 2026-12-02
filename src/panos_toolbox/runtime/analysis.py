@@ -17,7 +17,9 @@
                holds the capture figures (``total_us``, ``max_avg``, ``mean_avg``, ``calls``,
                ``max_us``; None without an interval) and, from the last sample, the accumulated
                ``ac_*`` columns since the DP restart, ``ac_share``, ``category`` and the ``flags`` of
-               the shared evaluation (``tsf/pow_perf.py``). ``banner``: evaluation of the last sample
+               the shared evaluation (``tsf/pow_perf.py``). ``hist``: ``t`` and ``rows`` (histograms of the
+               last ``pow performance all`` sample, with p50/p99 and flags; empty without
+               ``--pow-all``). ``banner``: evaluation of the last sample
 ``backlog``    ``available``, ``series`` (atomic/total per slot and DP), ``special_tags``,
                ``offenders`` (with the ``show session id`` output)
 ``pbp``        ``available``, congestion ``series``, ``latency`` series, last table ``entries``
@@ -269,12 +271,41 @@ def _pow_static(row):
                       for f in row.get("flags", [])]}
 
 
-def _pow(samples, th):
+def _pow_hist(samples):
+    """Histograms of the last ``pow performance all`` sample, evaluated by the shared rules, and
+    the banner items they raise (same wording as the tech support file report)."""
+    for s in reversed(samples):
+        try:
+            p = pow_perf.parse_pow(["> " + C.POW_ALL] + s.text.split("\n"))
+            hist = pow_perf.evaluate(p)["global"]["hist"] if p and p["global"]["hist"] else None
+        except Exception:  # noqa: BLE001 - a broken sample must not stop the report
+            hist = None
+        if hist:
+            rows = [{k: h[k] for k in ("name", "kind", "count", "p50_us", "p99_us", "max_bin_us",
+                                       "bins")}
+                    | {"flags": [{"code": f["code"], "level": f["level"],
+                                  "text": str(f["text"])[:200]} for f in h["flags"]]}
+                    for h in hist]
+            banner = []
+            tails = sum(1 for h in rows if any(f["code"] == "TAIL" for f in h["flags"]))
+            if tails:
+                banner.append({"level": "warn", "text": f"{tails} histogram(s) with a rare long tail"})
+            slow = [h["name"] for h in rows if any(f["code"] == "HIST_SLOW" for f in h["flags"])]
+            if slow:
+                banner.append({"level": "warn", "text": "Histogram time spent in slow bins (HIST_SLOW): "
+                               + ", ".join(slow[:10]) + (f" (+{len(slow) - 10} more)" if len(slow) > 10 else "")})
+            return {"t": s.t, "rows": rows}, banner
+    return {"t": None, "rows": []}, []
+
+
+def _pow(samples, th, all_samples=()):
     parsed = [(s, _pow_rows(s)) for s in samples]
     parsed = [(s, p) for s, p in parsed if p and pow_perf.has_data(p)]
     out = {"intervals": [], "groups": {}, "funcs": {}, "banner": [],
-           "top_funcs": max(0, int(th["top_pow_funcs"]))}
+           "top_funcs": max(0, int(th["top_pow_funcs"])), "hist": {"t": None, "rows": []}}
+    out["hist"], hist_banner = _pow_hist(all_samples)
     if not parsed:
+        out["banner"] = hist_banner
         return out
     prev = None
     ser_all = {"groups": {}, "funcs": {}}
@@ -314,6 +345,7 @@ def _pow(samples, th):
                 "funcs": {r["name"]: r for r in ev["global"]["funcs"]}}
     except Exception:  # noqa: BLE001
         out["banner"], last = [], {"groups": {}, "funcs": {}}
+    out["banner"] = list(out["banner"]) + hist_banner
     for kind in ("groups", "funcs"):
         names = set(totals[kind]) | {n for n, r in last[kind].items() if (r.get("ac_count") or 0) > 0}
         rows = {}
@@ -893,7 +925,7 @@ def analyze(folder, thresholds=None, foreign_mode="auto") -> dict:
         "session": {"series": _session_series(reader.samples("session_info"))},
         "load": _load_series(reader.samples("mgmt_load")),
         "delta": _delta(reader.samples("delta"), th, foreign_mode),
-        "pow": _pow(reader.samples("pow"), th),
+        "pow": _pow(reader.samples("pow"), th, reader.samples("pow_all")),
         "backlog": _backlog(reader.samples("ingress_backlogs"),
                             reader.samples("session_id"), manifest),
         "pbp": _pbp(reader.samples("pbp"), reader.samples("pbp_latency"), manifest, th),

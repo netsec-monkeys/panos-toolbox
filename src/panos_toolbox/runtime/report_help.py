@@ -27,6 +27,8 @@ SECTION_TITLES = {
     "pow_groups": "POW groups over time",
     "pow_funcs": "POW functions",
     "pow_group_table": "POW groups table",
+    "pow_cats": "POW function categories",
+    "pow_hist": "POW histograms",
     "counters": "Counters",
     "ct_table": "Aggregated counters",
     "ct_rates": "Counter rates",
@@ -120,6 +122,18 @@ the default (<i>Auto</i>) is a <b>logarithmic</b> scale: each gridline is ten ti
 below and a ten-fold change looks the same wherever it happens. A single group is drawn
 <i>linear</i> by default. The selector forces either. On the log scale an interval with no
 calls (average 0 or empty) is a gap, because zero cannot be drawn.</p>""",
+    "pow_cats": """
+<p>CPU time of the functions grouped by category (L7, DECRYPT, TUNNEL, URL, other), computed from
+the function table below: <b>capture</b> columns from the interval differences, <b>ac-total-us</b>
+accumulated since the dataplane restart. Latency counters measure waits, not CPU time, and are left
+out. A category above 50% of the CPU time (or DECRYPT above 15%) is raised in the evaluation at the
+top of the tab.</p>""",
+    "pow_hist": """
+<p>Distribution of the processing time per call, from the last <code>debug dataplane pow
+performance all</code> sample (collected with <code>--pow-all</code>). Each histogram shows the
+calls, the median (p50), the 99th percentile (p99) and the slowest populated bin. Flags:
+<code>TAIL</code> (a rare, very long call), <code>HIST_SLOW</code> (a noticeable share of the time
+spent in slow bins). Histograms with flags come first; open one for its bins.</p>""",
     "pow_group_table": """
 <p>One row per workgroup, same columns and flags as the function table below. The
 <b>(capture)</b> columns come from the differences between samples (not shown with a single

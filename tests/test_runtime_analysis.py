@@ -319,3 +319,25 @@ def test_foreign_samples_option_on_the_command_line(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         analyzer.main([str(folder), "--foreign-samples", "bogus"])
+
+
+def test_pow_hist_from_pow_all_sample():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    tables = "\n".join([head.replace("func", "group", 1), "flow_np 1 1.0 1 1 1 1.0 1 1", "", head,
+                        "a 9 1.0 1 1 9 1.0 10 20"])
+    bins = ["col avg-ticks avg-us count total-us"] + [f"{i} 10 {u}.0 {c} {u * c}" for i, (u, c) in
+                                                      enumerate([(10, 5000), (200000, 1)])]
+    text = "\n".join([tables, "", "a (func)", *bins])
+    out = _pow([SimpleNamespace(t="t1", text=tables)], RT_THRESHOLDS, [SimpleNamespace(t="t2", text=text)])
+    rows = out["hist"]["rows"]
+    assert out["hist"]["t"] == "t2" and [h["name"] for h in rows] == ["a"] and rows[0]["count"] == 5001
+    assert "TAIL" in {f["code"] for f in rows[0]["flags"]}
+    assert any("long tail" in b["text"] for b in out["banner"])
+    assert _pow([SimpleNamespace(t="t1", text=tables)], RT_THRESHOLDS)["hist"]["rows"] == []
+
+
+def test_pow_all_capture_end_to_end(tmp_path):
+    blob = analyze(build_capture(tmp_path, scenario=("pow-all",)))
+    rows = {h["name"]: h for h in blob["pow"]["hist"]["rows"]}
+    assert set(rows) == {"dfa_match", "aho_scan"}
+    assert "TAIL" in {f["code"] for f in rows["aho_scan"]["flags"]} and not rows["dfa_match"]["flags"]

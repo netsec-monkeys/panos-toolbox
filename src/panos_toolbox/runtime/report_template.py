@@ -69,6 +69,8 @@ table.auto{width:auto}
 .mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
 .dim,.hint{color:var(--mute)}
 .hint{font-size:12px}
+.meter{height:8px;min-width:120px;background:#e3e7ec;border-radius:2px}
+.meter i{display:block;height:100%;background:var(--acc);border-radius:2px}
 .badge{display:inline-block;color:#fff;border-radius:3px;padding:0 6px;margin:0 3px 2px 0;font-size:11px;line-height:17px;white-space:nowrap}
 .b-critical,.b-crit,.b-drop,.b-error{background:#b42318}
 .b-warning,.b-warn{background:#b7791f}
@@ -626,9 +628,8 @@ function powFlags(r){
 }
 function powTable(rows, o){
   const iv = o.hasIv, top = o.top;
-  const cols = [{k:'name', label:o.label, cls:'mono'}];
-  if(o.desc) cols.push({k:'description', label:'What it is'});
-  else cols.push({k:'category', label:'Category'});
+  const cols = [{k:'name', label:o.label, cls:'mono', cell:o.desc ? r => E('span', {title:r.description || null, text:r.name}) : null}];
+  if(!o.desc) cols.push({k:'category', label:'Category'});
   if(iv) cols.push(
     {k:'total_us', label:'Total µs (capture)', cls:'r', num:true, cell:r => fmtN(r.total_us)},
     {k:'max_avg', label:'Max avg-us (capture)', cls:'r', num:true, cell:r => fmtX(r.max_avg)},
@@ -660,6 +661,36 @@ function powTable(rows, o){
   apply();
   const note = iv ? null : E('p', {class:'hint', text:'Only one sample with data: there is no interval, so the table shows the accumulated figures since the dataplane restart (ac-* columns).'});
   return E('div', null, note, bar, tab.el);
+}
+function powCategories(funcs, hasIv){
+  const agg = {}, tot = {cap:0, ac:0};
+  Object.keys(funcs).forEach(n => { const f = funcs[n], c = f.category || 'other'; if(c === 'latency') return;
+    const a = agg[c] || (agg[c] = {category:c, cap:0, ac:0}); a.cap += f.total_us || 0; a.ac += f.ac_total_us || 0; tot.cap += f.total_us || 0; tot.ac += f.ac_total_us || 0; });
+  const rows = Object.values(agg).map(a => Object.assign(a, {cap_share:tot.cap ? 100 * a.cap / tot.cap : 0, ac_share:tot.ac ? 100 * a.ac / tot.ac : 0}));
+  const meter = s => { const i = E('i'); i.style.width = Math.min(100, s) + '%'; return E('div', {class:'meter'}, i); };
+  const cols = [{k:'category', label:'Category'}];
+  if(hasIv) cols.push({k:'cap', label:'Total µs (capture)', cls:'r', num:true, cell:r => fmtN(r.cap)}, {k:'cap_share', label:'Capture share %', cls:'r', num:true, cell:r => r.cap_share.toFixed(2)});
+  cols.push({k:'ac', label:'ac-total-us', cls:'r', num:true, cell:r => fmtN(r.ac)}, {k:'ac_share', label:'ac share %', cls:'r', num:true, cell:r => r.ac_share.toFixed(2)},
+    {k:'bar', label:'', num:true, get:r => hasIv ? r.cap_share : r.ac_share, cell:r => meter(hasIv ? r.cap_share : r.ac_share)});
+  return rows.length ? dataTable(cols, rows, {sort:hasIv ? 'cap' : 'ac', dir:-1, cls:'auto'}).el : null;
+}
+function powHist(H){
+  const rows = H.rows || [];
+  if(!rows.length) return noData('No histograms: run the capture with --pow-all to collect them.');
+  const rk = h => Math.max(-1, ...(h.flags || []).map(f => (POW_LR[f.level] || 1)));
+  const box = E('div');
+  box.appendChild(E('p', {class:'hint', text:'Histograms of the last "debug dataplane pow performance all" sample (' + (H.t || '') + '), flagged first.'}));
+  rows.map((h, i) => ({h, i})).sort((a, b) => rk(b.h) - rk(a.h) || a.i - b.i).forEach(({h}) => {
+    const sum = E('summary', null, E('span', {class:'mono', text:h.name}), ' (' + h.kind + ') | calls ' + fmtN(h.count) + ' | p50 ' + fmtX(h.p50_us) + ' us | p99 ' + fmtX(h.p99_us) + ' us | max bin ' + fmtX(h.max_bin_us) + ' us ',
+      ...(h.flags || []).map(f => badge(POW_LV[f.level] || 'info', f.code, f.text)));
+    const total = h.bins.reduce((a, b) => a + b[3], 0) || 1;
+    const t = dataTable([{k:'col', label:'col', cls:'r', num:true, get:b => b[0], cell:b => String(b[0])}, {k:'ticks', label:'avg-ticks', cls:'r', num:true, get:b => b[1], cell:b => fmtN(b[1])},
+      {k:'avg', label:'avg-us', cls:'r', num:true, get:b => b[2], cell:b => fmtX(b[2])}, {k:'cnt', label:'count', cls:'r', num:true, get:b => b[3], cell:b => fmtN(b[3])},
+      {k:'tot', label:'total-us', cls:'r', num:true, get:b => b[4], cell:b => fmtN(b[4])},
+      {k:'share', label:'calls %', num:true, get:b => b[3], cell:b => { const i = E('i'); i.style.width = Math.min(100, 100 * b[3] / total) + '%'; return E('div', {class:'meter'}, i); }}], h.bins, {sort:'col', dir:1, cls:'auto'});
+    box.appendChild(E('details', null, sum, t.el));
+  });
+  return box;
 }
 function renderPow(){
   const root = clear($('#b-pow'));
@@ -694,8 +725,11 @@ function renderPow(){
   const by = r => hasIv ? (r.total_us || 0) : (r.ac_total_us || 0);
   const mk = (src, get) => rank(Object.keys(src).map(n => Object.assign({name:n}, get(src[n]))).sort((a, b) => by(b) - by(a) || (b.ac_total_us || 0) - (a.ac_total_us || 0) || (a.name < b.name ? -1 : 1)));
   const gr = mk(groups, g => g.info || {}), fn = mk(funcs, f => f);
+  const cats = powCategories(funcs, hasIv);
+  root.appendChild(sub('CPU time by function category', 'pow_cats', cats || noData('No function CPU time yet.')));
   root.appendChild(sub('Groups by total time', 'pow_group_table', gr.length ? powTable(gr, {label:'Group', desc:true, top:gr.length, hasIv}) : noData()));
   root.appendChild(sub('Functions by total time', 'pow_funcs', fn.length ? powTable(fn, {label:'Function', top:POW.top_funcs, hasIv}) : noData()));
+  root.appendChild(sub('Processing-time histograms', 'pow_hist', powHist(POW.hist || {rows:[]})));
 }
 '''
 

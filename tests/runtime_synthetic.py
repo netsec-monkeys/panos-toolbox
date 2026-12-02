@@ -44,6 +44,14 @@ def pow_text(n):
     return "\n".join(lines) + "\n"
 
 
+def pow_all_text(n):
+    """``pow performance all``: the tables plus two histograms (one with a rare long tail)."""
+    hdr = "col avg-ticks avg-us count total-us"
+    fast = [hdr] + [f"{i} 10 {u}.0 {c * n} {u * c * n}" for i, (u, c) in enumerate([(5, 9000), (40, 800)])]
+    tail = [hdr] + [f"{i} 10 {u}.0 {c * n} {u * c * n}" for i, (u, c) in enumerate([(20, 5000), (200000, 1)])]
+    return pow_text(n) + "\n".join(["", "dfa_match (func)", *fast, "", "aho_scan (func)", *tail, ""])
+
+
 def delta_text(n, drop_rate=0, elapsed=30.0):
     rows = ["pkt_demo_recv                  1000      200 info      packet    pktproc   Packets in",
             (f"flow_demo_drop {drop_rate * 30:>14} {drop_rate:>8} drop      flow      parse     "
@@ -132,6 +140,7 @@ def build_capture(root, scenario=(), interval=30, duration=95, clock=None):
             cps=9000 if ("cps" in scenario and calls[c] == 2) else 7),
         C.RESMON: lambda c: (counter(c), resmon_text())[1],
         C.POW: lambda c: pow_text(counter(c)),
+        C.POW_ALL: lambda c: pow_all_text(counter(c)),
         C.DELTA: delta,
         C.BACKLOG: backlog if "no-backlog" not in scenario else "Invalid syntax.\n",
         C.PBP: (EXTENDED if "pbp-active" in scenario else SHORT),
@@ -154,7 +163,7 @@ def build_capture(root, scenario=(), interval=30, duration=95, clock=None):
     root.mkdir(parents=True, exist_ok=True)
     writer = CaptureWriter(root / "cap")
     cap = Capture(tr, writer, CaptureConfig(interval=interval, duration=duration,
-                                    dump_sessions="dump" in scenario, sessions_pause=0.1), clock=clock,
+                                    dump_sessions="dump" in scenario, pow_all="pow-all" in scenario, sessions_pause=0.1), clock=clock,
                   reconnect=lambda: tr, out=lambda s: None)
     cap.execute()
     writer.close()
