@@ -617,13 +617,13 @@ function renderFindings(){
 JS_POW = r'''
 // ================= POW
 // Every function with calls; the top ones by total time are shown first. A name filter searches all of them.
-function powFuncs(rows, top){
+function powFuncs(rows, top, cum){
   const tab = dataTable([
     {k:'name', label:'Function', cls:'mono'},
     {k:'total_us', label:'Total \u00b5s', cls:'r', num:true, cell:r => fmtN(r.total_us)},
     {k:'max_avg', label:'Max avg-us', cls:'r', num:true, cell:r => fmtX(r.max_avg)},
     {k:'mean_avg', label:'Mean avg-us', cls:'r', num:true, cell:r => fmtX(r.mean_avg)},
-    {k:'calls', label:'Calls (sum of intervals)', cls:'r', num:true, cell:r => String(r.calls)},
+    {k:'calls', label:cum ? 'Calls (total)' : 'Calls (sum of intervals)', cls:'r', num:true, cell:r => String(r.calls)},
     {k:'max_us', label:'Max-us (reported)', cls:'r', num:true, cell:r => String(r.max_us)}], rows, {sort:'total_us', dir:-1, cls:'auto'});
   let all = false, q = '';
   const apply = () => tab.setFilter(q ? r => r.name.toLowerCase().includes(q) : all ? null : r => r.rank < top);
@@ -640,7 +640,8 @@ function powFuncs(rows, top){
     bar.appendChild(seg);
   }
   apply();
-  return E('div', null, bar, tab.el);
+  const note = cum ? E('p', {class:'hint', text:'Only one sample with calls: the figures are accumulated since the dataplane restart (ac-* columns), not per interval. Avg-us is total / calls; max-us is ac-max-us.'}) : null;
+  return E('div', null, note, bar, tab.el);
 }
 function renderPow(){
   const root = clear($('#b-pow'));
@@ -673,7 +674,8 @@ function renderPow(){
   const fn = Object.keys(funcs).map(n => Object.assign({name:n}, funcs[n]))
     .sort((a, b) => b.total_us - a.total_us || (a.name < b.name ? -1 : 1));
   fn.forEach((r, i) => { r.rank = i; });
-  root.appendChild(sub('Functions by total time', 'pow_funcs', fn.length ? powFuncs(fn, POW.top_funcs) : noData()));
+  const cum = POW.basis === 'since_restart';
+  root.appendChild(sub(cum ? 'Functions by total time (since DP restart)' : 'Functions by total time', 'pow_funcs', fn.length ? powFuncs(fn, POW.top_funcs, cum) : noData()));
 }
 '''
 

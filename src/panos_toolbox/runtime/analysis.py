@@ -14,7 +14,8 @@
 ``pow``        per-interval figures from differences of the ``ac-*`` columns: ``intervals``,
                ``groups`` (``avg_us``, ``count``, ``max_us`` series), ``funcs`` (one summary
                per function with calls: ``total_us``, ``max_avg``, ``mean_avg``, ``calls``,
-               ``max_us``), ``top_funcs`` (rows shown first) and the evaluation banner of the
+               ``max_us``), ``top_funcs`` (rows shown first), ``basis`` (``interval``, or ``since_restart`` when
+               the table holds the accumulated figures of one sample) and the evaluation banner of the
                last sample
 ``backlog``    ``available``, ``series`` (atomic/total per slot and DP), ``special_tags``,
                ``offenders`` (with the ``show session id`` output)
@@ -251,11 +252,24 @@ def _pow_func_summary(ser, total_us):
             "max_us": max((v for v in ser["max_us"] if v is not None), default=0)}
 
 
+def _pow_func_cumulative(rows):
+    """Table rows from one sample: the accumulated ``ac-*`` figures since the DP restart."""
+    out = {}
+    for r in rows:
+        cnt, tot = r.get("ac_count") or 0, r.get("ac_total_us") or 0
+        if cnt <= 0:
+            continue
+        avg = round(tot / cnt, 2)
+        out[r["name"]] = {"total_us": tot, "max_avg": avg, "mean_avg": avg, "calls": cnt,
+                          "max_us": r.get("ac_max_us") or r.get("max_us") or 0}
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1]["total_us"], kv[0])))
+
+
 def _pow(samples, th):
     parsed = [(s, _pow_rows(s)) for s in samples]
     parsed = [(s, p) for s, p in parsed if p and pow_perf.has_data(p)]
     out = {"intervals": [], "groups": {}, "funcs": {}, "banner": [],
-           "top_funcs": max(0, int(th["top_pow_funcs"]))}
+           "basis": "interval", "top_funcs": max(0, int(th["top_pow_funcs"]))}
     if not parsed:
         return out
     prev = None
@@ -290,6 +304,9 @@ def _pow(samples, th):
         prev = (groups, funcs)
     keep = sorted(totals_f, key=lambda n: (-totals_f[n], n))  # every function with calls
     out["funcs"] = {n: _pow_func_summary(out["funcs"][n], totals_f[n]) for n in keep}
+    if not keep:  # a single sample (or no new calls): accumulated figures of the last sample
+        out["funcs"] = _pow_func_cumulative(parsed[-1][1]["global"]["funcs"])
+        out["basis"] = "since_restart"
     try:
         out["banner"] = pow_perf.evaluate(parsed[-1][1]).get("banner", [])
     except Exception:  # noqa: BLE001

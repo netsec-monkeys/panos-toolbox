@@ -134,7 +134,8 @@ its own collapsed help. Times are UTC.
 - The POW function table lists every function with at least one new call, ranked by total
   microseconds (increase of `ac-total-us` over all intervals). It starts with the top 12
   (`--threshold top_pow_funcs=N` changes that), has a **Show all** switch and a name filter
-  that searches all of them.
+  that searches all of them. With a single sample the table shows the accumulated `ac-*`
+  figures since the DP restart (and says so); the group chart stays empty.
 - **Counters** aggregates the delta counters over the capture; rates are the firewall's own.
   Delta samples in which another client reset the global baseline (`DELTA_FOREIGN_SAMPLER`)
   cover only the slice since that read. `runtime report --foreign-samples` decides what to do

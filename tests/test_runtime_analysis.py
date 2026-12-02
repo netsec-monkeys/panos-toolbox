@@ -44,6 +44,16 @@ def test_pow_intervals_use_ac_differences(tmp_path):
     assert p["top_funcs"] == RT_THRESHOLDS["top_pow_funcs"]
 
 
+def test_pow_single_sample_lists_accumulated_functions():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    text = "\n".join([head.replace("func", "group", 1), "flow_np 1 1.0 1 1 1 1.0 1 1", "", head,
+                      "a 9 1.0 1 1 70 2.0 10 20", "b 9 1.0 1 1 5 1.0 40 40", "idle 9 1.0 1 1 0 0.0 0 0"])
+    out = _pow([SimpleNamespace(t="t1", text=text)], RT_THRESHOLDS)
+    assert out["basis"] == "since_restart" and out["intervals"] == []
+    assert list(out["funcs"]) == ["b", "a"]
+    assert out["funcs"]["a"] == {"total_us": 20, "max_avg": 2.0, "mean_avg": 2.0, "calls": 10, "max_us": 70}
+
+
 def test_pow_keeps_every_function_with_calls():
     head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
     group = head.replace("func", "group", 1) + "\nflow_np 1 1.0 1 1 1 1.0 1 1\n\n" + head

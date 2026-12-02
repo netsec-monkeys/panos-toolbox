@@ -123,7 +123,8 @@ calls (average 0 or empty) is a gap, because zero cannot be drawn.</p>""",
 <p>Every function that had at least one new call during the capture, ranked by
 <b>Total &micro;s</b>: the increase of <code>ac-total-us</code> summed over all intervals.
 The table starts with the top ones (<code>top_pow_funcs</code>); <b>Show all</b> lists the rest,
-and the name filter always searches every function. Sorting a column reorders the rows
+and the name filter always searches every function. With a single sample (or no new calls)
+the table shows the accumulated figures since the dataplane restart instead. Sorting a column reorders the rows
 currently shown. The other columns are the largest and the mean of the per-interval
 averages, the total number of calls and the largest <code>max-us</code> reported.</p>""",
     "counters": """
