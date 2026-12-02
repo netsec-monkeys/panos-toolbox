@@ -255,7 +255,9 @@ zone pair, flag, and the busiest source and destination addresses and destinatio
 <p>It is not an atomic snapshot: the table moves while the pages are read, so a few sessions
 can be missing or appear twice (duplicates are counted once and shown in the header). If the
 page limit (<code>--sessions-max-pages</code>) stopped the dump, the header says so and the
-SESSIONS_DUMP_TRUNCATED finding is raised. The full list is in
+SESSIONS_DUMP_TRUNCATED finding is raised. With <code>--sessions-workers</code> the pages are
+read over several sessions: <i>Dump duration</i> is the wall-clock time, <i>Command time</i> adds
+up the single pages and is then larger. The full list is in
 <code>raw/sessions_all.txt.gz</code> of the capture folder.</p>""",
     "tp_total": """
 <p>Computed from the byte counters of <code>show counter interface all</code>, read at the end

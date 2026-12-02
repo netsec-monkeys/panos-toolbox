@@ -35,7 +35,8 @@ command line, printed or written to disk. An unknown SSH host key is rejected un
 | `--max-offenders N` | 10 | `show session id` queries per fast tick |
 | `--dump-sessions` | off | At the end of the sampling, dump every active session (see below) |
 | `--sessions-max-pages N` | 500 | Page limit of the session dump (500 pages = about 500K sessions) |
-| `--sessions-pause S` | 0.2 | Seconds between pages of the session dump |
+| `--sessions-pause S` | 0.05 | Seconds each session waits before its next page of the dump |
+| `--sessions-workers N` | 1 | Parallel SSH sessions reading the dump (1-5, see below) |
 | `--no-compress` | off | Plain text raw files instead of gzip |
 | `--outdir DIR` | `.` | Where `runtime_<host>_<UTC>/` is created |
 | `--no-report` | off | Do not build the HTML report at the end |
@@ -71,6 +72,19 @@ per 1K sessions (a table of 1M sessions is about 1000 commands: raise `--session
 loaded firewall). The Sessions tab of the report shows the totals and top-N tables
 (application, state, type, protocol, zones, flags, busiest source and destination addresses and
 ports; N is `sessions_top_n`).
+
+**Parallel dump (`--sessions-workers N`).** The first three pages are read on the main session
+and give the reference time of one page; if the table goes further, up to `N - 1` more SSH
+sessions are opened with the same credentials. Pages are still stored and counted in `start-at`
+order, so end of table, page limit and duplicates behave as with one session; a few pages past
+the end can be requested and are discarded. If an extra session cannot be opened, the dump goes
+on with the sessions it has (no further login attempts). A page that fails is read once more on
+another session, and the failed session is not used again. When the median page time grows beyond
+three times the reference (and at least 1 s above it) one worker is retired. Every session is an
+admin login on the firewall and adds management plane load: start with 2 and compare the
+`Dump duration` of the report (`elapsed_s` in the manifest) with a run on one session. The gain
+depends on the firewall serving the commands in parallel, which is **not measured yet** on a
+live device.
 
 **The only change the tool makes on the firewall** is `set session inflight_monitoring yes` at
 the start and `... no` at the end (also on Ctrl+C or an error). The setting is always left OFF,
