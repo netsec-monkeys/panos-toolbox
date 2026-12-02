@@ -131,10 +131,18 @@ its own collapsed help. Times are UTC.
 - The POW "average time per call by group" chart has a scale selector: auto (logarithmic with
   every group shown, linear for one group), logarithmic or linear. The groups span about five
   orders of magnitude, so the log scale is the useful one for the overview.
-- The POW function table lists every function with at least one new call, ranked by total
+- The POW function table lists every function with calls (new or accumulated), ranked by total
   microseconds (increase of `ac-total-us` over all intervals). It starts with the top 12
-  (`--threshold top_pow_funcs=N` changes that), has a **Show all** switch and a name filter
-  that searches all of them.
+  (`--threshold top_pow_funcs=N` changes that), has a **Show all** switch and a filter
+  (name, category, flag) that searches all of them. The accumulated `ac-*` columns since the DP
+  restart, the category and the flags of the shared TSF evaluation (`tsf/pow_perf.py`, applied to
+  the last sample) are always shown; with a single sample they are the only figures (the group
+  chart stays empty). A groups table has the same columns.
+- The POW tab also has a **CPU time by function category** table (L7, DECRYPT, TUNNEL, URL, other;
+  latency counters excluded) and, when the capture used `--pow-all`, a **Processing-time
+  histograms** section: the histograms of the last `pow performance all` sample with calls, p50,
+  p99, the shared `TAIL` / `HIST_SLOW` flags and the bins (flagged ones first). Not covered: the
+  per-core view (`... all core A-B` is not in the command allow-list).
 - **Counters** aggregates the delta counters over the capture; rates are the firewall's own.
   Delta samples in which another client reset the global baseline (`DELTA_FOREIGN_SAMPLER`)
   cover only the slice since that read. `runtime report --foreign-samples` decides what to do

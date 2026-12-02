@@ -1,17 +1,17 @@
 # panos-toolbox: STATUS
 
-Updated: 2026-12-02. **Single restart point**: read this file first and open other documents
+Updated: 2026-12-03. **Single restart point**: read this file first and open other documents
 only for detail. State of `develop`, at most one page. Rules: `.claude/rules/memory.md`.
 Running tasks: open pull requests and their `claude/work/` notes.
 
 ## Now
 
-- `develop` is ahead of `main`, not released yet (905 tests passed, 4 skipped, on 2026-12-02).
+- `develop` is ahead of `main`, not released yet (921 tests passed on 2026-12-03).
 - Latest: faster runtime session dump (cheaper SSH reading, `--sessions-workers` 1-5, default
   pause 0.05 s); README with logo and a quick start for each of the three scripts;
   the `scripts/runtime_analyzer.py` help lists every capture and report option;
-  runtime report lists every POW function with calls (top 12 first, Show all, name filter,
-  total microseconds).
+  runtime report POW tab: every function and group with the accumulated `ac-*` figures and the TSF
+  flags (also with a single sample), category summary, histograms with `--pow-all`.
 - Reports were checked in Chrome with synthetic data only.
 - Next: verification on real TSFs and captures.
 
