@@ -46,12 +46,29 @@ def test_pow_intervals_use_ac_differences(tmp_path):
 
 def test_pow_single_sample_lists_accumulated_functions():
     head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
-    text = "\n".join([head.replace("func", "group", 1), "flow_np 1 1.0 1 1 1 1.0 1 1", "", head,
+    text = "\n".join([head.replace("group", "group", 1).replace("func", "group", 1),
+                      "flow_np 1 1.0 1 1 1 1.0 1 1", "", head,
                       "a 9 1.0 1 1 70 2.0 10 20", "b 9 1.0 1 1 5 1.0 40 40", "idle 9 1.0 1 1 0 0.0 0 0"])
     out = _pow([SimpleNamespace(t="t1", text=text)], RT_THRESHOLDS)
-    assert out["basis"] == "since_restart" and out["intervals"] == []
-    assert list(out["funcs"]) == ["b", "a"]
-    assert out["funcs"]["a"] == {"total_us": 20, "max_avg": 2.0, "mean_avg": 2.0, "calls": 10, "max_us": 70}
+    assert out["intervals"] == [] and list(out["funcs"]) == ["b", "a"]
+    a = out["funcs"]["a"]
+    assert (a["ac_total_us"], a["ac_avg_us"], a["ac_count"], a["ac_max_us"]) == (20, 2.0, 10, 70)
+    assert a["total_us"] is None and a["calls"] is None and a["category"] == "other"
+    assert out["groups"]["flow_np"]["info"]["ac_count"] == 1
+
+
+def test_pow_rows_carry_accumulated_figures_and_flags():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    group = head.replace("func", "group", 1) + "\nflow_np 1 1.0 1 1 1 1.0 1 1\n\n" + head
+
+    def sample(k):  # the current avg-us is 10x the since-restart average: AVG_DRIFT
+        return SimpleNamespace(t=f"t{k}", text="\n".join(
+            [group, f"slow_fn 90 50.0 100 5000 90 5.0 {1000 * k} {5000 * k}"]))
+
+    out = _pow([sample(1), sample(2)], RT_THRESHOLDS)
+    f = out["funcs"]["slow_fn"]
+    assert f["ac_count"] == 2000 and f["ac_total_us"] == 10000 and f["total_us"] == 5000
+    assert "AVG_DRIFT" in {x["code"] for x in f["flags"]}
 
 
 def test_pow_keeps_every_function_with_calls():
@@ -60,12 +77,13 @@ def test_pow_keeps_every_function_with_calls():
 
     def sample(k):
         rows = [f"f{i:02d} 9 1.0 1 1 9 1.0 {100 * k} {100 * k * (i + 1)}" for i in range(30)]
-        rows.append("idle 9 1.0 1 1 9 1.0 5 50")  # no new calls: left out
+        rows.append("idle 9 1.0 1 1 9 1.0 5 50")  # accumulated only: listed, no capture time
         return SimpleNamespace(t=f"t{k}", text="\n".join([group, *rows]))
 
     out = _pow([sample(1), sample(2), sample(3)], {**RT_THRESHOLDS, "top_pow_funcs": 3})
-    assert list(out["funcs"]) == [f"f{i:02d}" for i in range(29, -1, -1)]
+    assert list(out["funcs"]) == [f"f{i:02d}" for i in range(29, -1, -1)] + ["idle"]
     assert out["funcs"]["f29"]["total_us"] == 6000 and out["top_funcs"] == 3
+    assert out["funcs"]["idle"]["total_us"] == 0 and out["funcs"]["idle"]["ac_total_us"] == 50
 
 
 def test_delta_aggregation_and_late_counter(tmp_path):

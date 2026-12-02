@@ -26,6 +26,7 @@ SECTION_TITLES = {
     "pow": "POW",
     "pow_groups": "POW groups over time",
     "pow_funcs": "POW functions",
+    "pow_group_table": "POW groups table",
     "counters": "Counters",
     "ct_table": "Aggregated counters",
     "ct_rates": "Counter rates",
@@ -119,14 +120,27 @@ the default (<i>Auto</i>) is a <b>logarithmic</b> scale: each gridline is ten ti
 below and a ten-fold change looks the same wherever it happens. A single group is drawn
 <i>linear</i> by default. The selector forces either. On the log scale an interval with no
 calls (average 0 or empty) is a gap, because zero cannot be drawn.</p>""",
+    "pow_group_table": """
+<p>One row per workgroup, same columns and flags as the function table below. The
+<b>(capture)</b> columns come from the differences between samples (not shown with a single
+sample); the <b>ac-*</b> columns are the accumulated figures of the last sample, since the
+dataplane restart.</p>""",
     "pow_funcs": """
-<p>Every function that had at least one new call during the capture, ranked by
-<b>Total &micro;s</b>: the increase of <code>ac-total-us</code> summed over all intervals.
-The table starts with the top ones (<code>top_pow_funcs</code>); <b>Show all</b> lists the rest,
-and the name filter always searches every function. With a single sample (or no new calls)
-the table shows the accumulated figures since the dataplane restart instead. Sorting a column reorders the rows
-currently shown. The other columns are the largest and the mean of the per-interval
-averages, the total number of calls and the largest <code>max-us</code> reported.</p>""",
+<p>Every function with calls, ranked by <b>Total &micro;s (capture)</b> (the increase of
+<code>ac-total-us</code> summed over all intervals) or, with a single sample, by
+<code>ac-total-us</code>. The table starts with the top ones (<code>top_pow_funcs</code>);
+<b>Show all</b> lists the rest and the filter always searches every row (name, category or flag
+code). Sorting a column reorders the rows currently shown.</p>
+<ul>
+<li><b>ac-*</b> columns: accumulated figures since the dataplane restart, taken from the last
+sample (always shown). <b>ac share %</b> is the share of the accumulated CPU time (latency counters
+excluded).</li>
+<li><b>Flags</b> are the behavioural rules of the tech support file report, applied to the last
+sample: <code>TOP_CPU</code>, <code>TOP_CPU_ACC</code>, <code>MAX_SPIKE</code>,
+<code>MAX_SPIKE_ACC</code>, <code>AVG_DRIFT</code> (current average against the since-restart
+average), <code>HISTORICAL_ONLY</code>, <code>LATENCY_HIGH</code>, <code>HIGH_AVG</code>,
+<code>UNKNOWN</code>. Hover a flag for the detail. They are hints, not proof of a fault.</li>
+</ul>""",
     "counters": """
 <p>Global counters from <code>show counter global filter delta yes</code>. The firewall
 prints the change since the previous request together with the elapsed time and a rate per

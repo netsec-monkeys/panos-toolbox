@@ -616,22 +616,40 @@ function renderFindings(){
 
 JS_POW = r'''
 // ================= POW
-// Every function with calls; the top ones by total time are shown first. A name filter searches all of them.
-function powFuncs(rows, top, cum){
-  const tab = dataTable([
-    {k:'name', label:'Function', cls:'mono'},
-    {k:'total_us', label:'Total \u00b5s', cls:'r', num:true, cell:r => fmtN(r.total_us)},
-    {k:'max_avg', label:'Max avg-us', cls:'r', num:true, cell:r => fmtX(r.max_avg)},
-    {k:'mean_avg', label:'Mean avg-us', cls:'r', num:true, cell:r => fmtX(r.mean_avg)},
-    {k:'calls', label:cum ? 'Calls (total)' : 'Calls (sum of intervals)', cls:'r', num:true, cell:r => String(r.calls)},
-    {k:'max_us', label:'Max-us (reported)', cls:'r', num:true, cell:r => String(r.max_us)}], rows, {sort:'total_us', dir:-1, cls:'auto'});
+// Table of the POW functions (and groups): capture figures when there are intervals, always the accumulated
+// ac-* figures of the last sample and the flags of the shared evaluation. The top rows are shown first;
+// the name/category/flag filter searches all of them.
+const POW_LV = {crit:'critical', warn:'warning'}, POW_LR = {crit:3, warn:2, info:1};
+function powFlags(r){
+  const f = r.flags || [];
+  return f.length ? E('span', null, ...f.map(x => badge(POW_LV[x.level] || 'info', x.code, x.text))) : null;
+}
+function powTable(rows, o){
+  const iv = o.hasIv, top = o.top;
+  const cols = [{k:'name', label:o.label, cls:'mono'}];
+  if(o.desc) cols.push({k:'description', label:'What it is'});
+  else cols.push({k:'category', label:'Category'});
+  if(iv) cols.push(
+    {k:'total_us', label:'Total µs (capture)', cls:'r', num:true, cell:r => fmtN(r.total_us)},
+    {k:'max_avg', label:'Max avg-us (capture)', cls:'r', num:true, cell:r => fmtX(r.max_avg)},
+    {k:'mean_avg', label:'Mean avg-us (capture)', cls:'r', num:true, cell:r => fmtX(r.mean_avg)},
+    {k:'calls', label:'Calls (capture)', cls:'r', num:true, cell:r => String(r.calls)});
+  cols.push(
+    {k:'ac_total_us', label:'ac-total-us', cls:'r', num:true, cell:r => fmtN(r.ac_total_us)},
+    {k:'ac_avg_us', label:'ac-avg-us', cls:'r', num:true, cell:r => fmtX(r.ac_avg_us)},
+    {k:'ac_count', label:'ac-count', cls:'r', num:true, cell:r => fmtN(r.ac_count)},
+    {k:'ac_max_us', label:'ac-max-us', cls:'r', num:true, cell:r => fmtN(r.ac_max_us)},
+    {k:'ac_share', label:'ac share %', cls:'r', num:true, cell:r => isNum(r.ac_share) ? r.ac_share.toFixed(2) : ''},
+    {k:'flags', label:'Flags', get:r => Math.max(0, ...(r.flags || []).map(x => POW_LR[x.level] || 1)) * 100 + (r.flags || []).length, num:true, cell:powFlags});
+  const tab = dataTable(cols, rows, {sort:iv ? 'total_us' : 'ac_total_us', dir:-1, cls:'auto'});
   let all = false, q = '';
-  const apply = () => tab.setFilter(q ? r => r.name.toLowerCase().includes(q) : all ? null : r => r.rank < top);
-  const inp = E('input', {type:'search', size:'28', placeholder:'Filter functions by name', 'aria-label':'Filter functions by name'});
+  const hit = r => (r.name + ' ' + (r.category || '') + ' ' + (r.flags || []).map(x => x.code).join(' ')).toLowerCase().includes(q);
+  const apply = () => tab.setFilter(q ? hit : all ? null : r => r.rank < top);
+  const inp = E('input', {type:'search', size:'28', placeholder:'Filter by name, category or flag', 'aria-label':'Filter ' + o.label.toLowerCase() + 's'});
   inp.addEventListener('input', () => { q = inp.value.trim().toLowerCase(); apply(); });
   const bar = E('div', {class:'bar'}, inp);
   if(rows.length > top){
-    const seg = E('div', {class:'seg', role:'group', 'aria-label':'Functions shown'});
+    const seg = E('div', {class:'seg', role:'group', 'aria-label':'Rows shown'});
     [[false, 'Top ' + top], [true, 'Show all (' + rows.length + ')']].forEach(([v, label]) => {
       const b = E('button', {type:'button', 'aria-pressed':String(v === all), text:label});
       b.addEventListener('click', () => { all = v; seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); apply(); });
@@ -640,7 +658,7 @@ function powFuncs(rows, top, cum){
     bar.appendChild(seg);
   }
   apply();
-  const note = cum ? E('p', {class:'hint', text:'Only one sample with calls: the figures are accumulated since the dataplane restart (ac-* columns), not per interval. Avg-us is total / calls; max-us is ac-max-us.'}) : null;
+  const note = iv ? null : E('p', {class:'hint', text:'Only one sample with data: there is no interval, so the table shows the accumulated figures since the dataplane restart (ac-* columns).'});
   return E('div', null, note, bar, tab.el);
 }
 function renderPow(){
@@ -671,11 +689,13 @@ function renderPow(){
     gb.appendChild(holder); show('*');
   }
   root.appendChild(gb);
-  const fn = Object.keys(funcs).map(n => Object.assign({name:n}, funcs[n]))
-    .sort((a, b) => b.total_us - a.total_us || (a.name < b.name ? -1 : 1));
-  fn.forEach((r, i) => { r.rank = i; });
-  const cum = POW.basis === 'since_restart';
-  root.appendChild(sub(cum ? 'Functions by total time (since DP restart)' : 'Functions by total time', 'pow_funcs', fn.length ? powFuncs(fn, POW.top_funcs, cum) : noData()));
+  const rank = list => { list.forEach((r, i) => { r.rank = i; }); return list; };
+  const hasIv = iv.length > 0;
+  const by = r => hasIv ? (r.total_us || 0) : (r.ac_total_us || 0);
+  const mk = (src, get) => rank(Object.keys(src).map(n => Object.assign({name:n}, get(src[n]))).sort((a, b) => by(b) - by(a) || (b.ac_total_us || 0) - (a.ac_total_us || 0) || (a.name < b.name ? -1 : 1)));
+  const gr = mk(groups, g => g.info || {}), fn = mk(funcs, f => f);
+  root.appendChild(sub('Groups by total time', 'pow_group_table', gr.length ? powTable(gr, {label:'Group', desc:true, top:gr.length, hasIv}) : noData()));
+  root.appendChild(sub('Functions by total time', 'pow_funcs', fn.length ? powTable(fn, {label:'Function', top:POW.top_funcs, hasIv}) : noData()));
 }
 '''
 
