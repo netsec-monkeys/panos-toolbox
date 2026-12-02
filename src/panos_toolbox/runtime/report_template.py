@@ -751,7 +751,9 @@ function renderSessionDump(root){
   box.appendChild(kvList([['Sessions read', fmtN(SD.sessions) + (SD.truncated ? ' (INCOMPLETE: ' + (SD.reason || 'stopped') + ')' : '')],
     ['Pages (1K sessions each)', fmtN(SD.pages) + (SD.failed_pages ? ', failed: ' + SD.failed_pages : '')],
     ['Duplicates skipped', fmtN(SD.duplicates)], ['Sessions with NAT', fmtN(SD.nat)],
-    ['Read between (UTC)', sec(SD.t) + ' - ' + sec(SD.t_end)], ['Command time', fmtX(SD.dump_s) + ' s']]));
+    ['Read between (UTC)', sec(SD.t) + ' - ' + sec(SD.t_end)], ['Dump duration', isNum(SD.elapsed_s) ? fmtX(SD.elapsed_s) + ' s' : 'n/a'],
+    ['Command time (all pages added up)', fmtX(SD.dump_s) + ' s'],
+    ['Parallel sessions', fmtN(SD.workers || 1) + (SD.retries ? ', pages retried: ' + SD.retries : '') + (SD.backoffs ? ', reduced for slow pages: ' + SD.backoffs + ' time(s)' : '')]]));
   const g = E('div', {class:'cols'});
   const table = (title, key) => {
     const rows = (SD.top || {})[key] || [], tot = SD.sessions || 1;

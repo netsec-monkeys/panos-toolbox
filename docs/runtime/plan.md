@@ -41,6 +41,7 @@ are not sessions and are never queried.
 | Storage | One folder per capture, one file per command, samples delimited, gzip by default (about 70 to 75 KB per full cycle uncompressed). |
 | Secrets | Password from `getpass` (or SSH key file); never in argv, logs, manifest or exception text. |
 | Tests | Synthetic data only, `FakeTransport` with a simulated clock; no test touches a device. |
+| Session dump speed | Pages are fetched by `session_pager.py`: optional parallel SSH sessions (1 by default, at most 5), results handed back in `start-at` order, warm-up on the main session, no repeated logins after a refusal, a worker retired when pages slow down. The SSH reader inspects only the tail of the buffer while waiting for the prompt. XML API transport for the dump: still to do. |
 
 ## Sampling model
 

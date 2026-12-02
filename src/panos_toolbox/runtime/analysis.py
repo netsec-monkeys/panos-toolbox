@@ -608,11 +608,13 @@ def _sessions_dump(samples, manifest, th):
     total = len(seen)
     return {
         "available": True, "requested": True,
-        "t": samples[0].t, "t_end": samples[-1].t,
+        "t": min(s.t for s in samples), "t_end": max(s.t for s in samples),
         "pages": len(samples), "failed_pages": failed, "sessions": total,
         "duplicates": dup, "nat": nat,
         "truncated": bool(info.get("truncated")), "reason": info.get("reason", ""),
         "dump_s": round(sum(s.dur for s in samples), 3),
+        "elapsed_s": info.get("elapsed_s"), "workers": info.get("workers_used", 1),
+        "retries": info.get("retries", 0), "backoffs": info.get("backoffs", 0),
         "top": {k: _top(c, n) for k, c in cnt.items()},
         "distinct": {k: len(c) for k, c in cnt.items()},
     }

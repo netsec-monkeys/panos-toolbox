@@ -30,6 +30,7 @@ from typing import Callable
 from . import commands as C
 from .parse_backlog import is_unavailable, offending_ids, parse_backlog
 from .parse_sessions_all import parse_sessions_page
+from .session_pager import MAX_WORKERS, Page, SessionPager
 from .store import CaptureWriter
 from .transport import Clock, Transport, TransportError
 
@@ -81,7 +82,8 @@ class CaptureConfig:
     iface_counters: bool = True  # "show counter interface all" in every fast tick
     dump_sessions: bool = False  # one paged "show session all start-at N" dump at the end
     sessions_max_pages: int = 500  # about 500K sessions; a larger table is cut and flagged
-    sessions_pause: float = 0.2  # seconds between pages, to spare the management plane
+    sessions_pause: float = 0.05  # seconds before the next page, to spare the management plane
+    sessions_workers: int = 1  # parallel sessions reading the dump
 
     def __post_init__(self):
         if self.interval < 1:
@@ -90,6 +92,8 @@ class CaptureConfig:
             raise ValueError("--sessions-max-pages must be at least 1")
         if self.sessions_pause < 0:
             raise ValueError("--sessions-pause cannot be negative")
+        if not 1 <= self.sessions_workers <= MAX_WORKERS:
+            raise ValueError(f"--sessions-workers must be between 1 and {MAX_WORKERS}")
         if self.backlog_interval is None:
             self.backlog_interval = self.interval / 6
         self.backlog_interval = max(MIN_BACKLOG_INTERVAL, self.backlog_interval)
@@ -272,50 +276,72 @@ class Capture:
         """
         cfg = self.cfg
         info = self.sessions_dump
-        info.update(pages=0, sessions=0, duplicates=0, truncated=False, reason="")
+        info.update(pages=0, sessions=0, duplicates=0, truncated=False, reason="",
+                    workers=cfg.sessions_workers, workers_used=1, retries=0, backoffs=0,
+                    elapsed_s=0.0)
         seen: set = set()
         empty = 0
-        start = 1
+        starts = range(1, C.SESSIONS_ALL_MAX_START + 1, C.SESSIONS_ALL_PAGE)[:cfg.sessions_max_pages]
+        pager = SessionPager(self.t, self.reconnect, self._fetch_page, cfg.sessions_workers,
+                             cfg.sessions_pause, self.clock, self.say)
+        pages = pager.pages(starts)
+        began = self.clock.monotonic()
         self.say("Dumping the session table (show session all start-at N) ...")
         try:
-            while True:
-                if info["pages"] >= cfg.sessions_max_pages:
-                    info.update(truncated=True, reason=f"page limit {cfg.sessions_max_pages}")
-                    break
-                if start > C.SESSIONS_ALL_MAX_START:
-                    info["reason"] = "end of the start-at range"
-                    break
-                text, ok = self.run(C.sessions_all_cmd(start), start=start)
+            for page in pages:
+                self.w.add(C.SLUG_SESSIONS_ALL, page.stamp or self._stamp(), page.dur, page.ok,
+                           page.text, start=page.start)
                 info["pages"] += 1
-                if not ok or is_unavailable(text):
+                if not page.ok or is_unavailable(page.text):
                     info.update(truncated=True, reason="command failed or not available")
-                    self.warnings.append(
-                        f"session dump stopped at start-at {start}: command failed or not available")
+                    self.warnings.append(f"session dump stopped at start-at {page.start}: "
+                                         "command failed or not available")
                     break
-                rows = parse_sessions_page(text)
+                rows = parse_sessions_page(page.text)
                 new = [r for r in rows if r["id"] not in seen]
                 seen.update(r["id"] for r in rows)
                 info["duplicates"] += len(rows) - len(new)
                 info["sessions"] = len(seen)
                 empty = 0 if rows else empty + 1
                 if info["pages"] % 50 == 0:
-                    self.say(f"      {info['pages']} pages, {info['sessions']} sessions so far")
+                    rate = info["pages"] / max(self.clock.monotonic() - began, 0.001)
+                    self.say(f"      {info['pages']} pages, {info['sessions']} sessions so far "
+                             f"({rate:.1f} pages/s)")
                 if empty >= SESSIONS_EMPTY_STOP:
                     info["reason"] = "end of the table"
                     break
-                start += C.SESSIONS_ALL_PAGE
-                if cfg.sessions_pause:
-                    self.clock.sleep(cfg.sessions_pause)
+            else:
+                if info["pages"] >= cfg.sessions_max_pages:
+                    info.update(truncated=True, reason=f"page limit {cfg.sessions_max_pages}")
+                else:
+                    info["reason"] = "end of the start-at range"
         except KeyboardInterrupt:
             self.stopped_by_user = True
             info.update(truncated=True, reason="stopped by the user")
             self.say("\nSession dump interrupted by the user.")
+        finally:
+            with _shielded():  # let the extra sessions close
+                pages.close()
+            info.update(workers_used=pager.workers_used, retries=pager.retries,
+                        backoffs=pager.backoffs,
+                        elapsed_s=round(self.clock.monotonic() - began, 3))
         if info["truncated"] and info["reason"].startswith("page limit"):
             self.warnings.append(
                 f"session dump truncated at {info['pages']} pages ({info['sessions']} sessions): "
                 "raise --sessions-max-pages to read the whole table")
-        self.say(f"  session dump: {info['pages']} pages, {info['sessions']} sessions"
-                 + (" (TRUNCATED)" if info["truncated"] else ""))
+        self.say(f"  session dump: {info['pages']} pages, {info['sessions']} sessions "
+                 f"in {info['elapsed_s']:.1f} s" + (" (TRUNCATED)" if info["truncated"] else ""))
+
+    def _fetch_page(self, transport: Transport, start: int) -> Page:
+        """Reads one page; runs on a worker thread with ``--sessions-workers``, so it stores nothing."""
+        stamp = self._stamp()
+        t0 = self.clock.monotonic()
+        try:
+            text, ok = transport.run(C.sessions_all_cmd(start))
+        except (TransportError, OSError, EOFError) as exc:
+            self.say(f"  start-at {start}: {type(exc).__name__}")
+            text, ok = "", False
+        return Page(start, stamp, self.clock.monotonic() - t0, text, ok)
 
     def loop(self) -> None:
         clock, cfg = self.clock, self.cfg
@@ -387,7 +413,12 @@ class Capture:
                 self.inflight_off()  # so a slow or interrupted session dump cannot leave it ON
             if self.cfg.dump_sessions:
                 self.dump_sessions()
-            self.run(C.CLOCK)
+            try:
+                self.run(C.CLOCK)
+            except (TransportError, OSError):
+                if not self.cfg.dump_sessions:
+                    raise
+                self.say("  the main session was lost during the dump: final clock not read")
         except KeyboardInterrupt:  # Ctrl+C during setup: still clean up and keep what we have
             self.stopped_by_user = True
             self.say("\nStopped by the user.")
@@ -448,8 +479,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--sessions-max-pages", type=int, default=500,
                     help="page limit of the session dump (default 500, about 500K sessions; "
                          "a table cut by the limit is flagged)")
-    ap.add_argument("--sessions-pause", type=float, default=0.2,
-                    help="seconds to wait between pages of the session dump (default 0.2)")
+    ap.add_argument("--sessions-pause", type=float, default=0.05,
+                    help="seconds each session waits before its next page of the dump (default 0.05)")
+    ap.add_argument("--sessions-workers", type=int, default=1,
+                    help=f"parallel SSH sessions reading the session dump (1-{MAX_WORKERS}, default 1; "
+                         "more load on the management plane)")
     ap.add_argument("--no-compress", action="store_true", help="write plain text raw files")
     ap.add_argument("--outdir", default=".", help="where the capture folder is created (default: current folder)")
     ap.add_argument("--no-report", action="store_true",
@@ -468,7 +502,8 @@ def main(argv=None) -> int:
                             iface_counters=not args.no_iface_counters,
                             dump_sessions=args.dump_sessions,
                             sessions_max_pages=args.sessions_max_pages,
-                            sessions_pause=args.sessions_pause)
+                            sessions_pause=args.sessions_pause,
+                            sessions_workers=args.sessions_workers)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

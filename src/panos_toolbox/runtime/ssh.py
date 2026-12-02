@@ -7,6 +7,7 @@ banners that wait for a key.
 """
 from __future__ import annotations
 
+import codecs
 import contextlib
 import re
 import time
@@ -17,6 +18,10 @@ from .transport import Transport, TransportError
 
 PROMPT_RE = re.compile(r"[^\s@]+@[^\s>#]+[>#]\s*$")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>]")
+
+TAIL_CHARS = 4096  # enough to hold the prompt line, checked after every read
+POLL_MIN = 0.002  # first wait when no data is ready; doubles up to POLL_MAX
+POLL_MAX = 0.05
 
 
 def clean(buf: str) -> str:
@@ -45,17 +50,27 @@ class Shell:
         self._mono = mono
 
     def _read_until_prompt(self, timeout: float) -> tuple[str, bool]:
-        buf, text = "", ""
+        # Only the tail is inspected while reading: cleaning the whole buffer after every chunk
+        # made large answers (a page of the session dump) quadratically slower.
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")  # a chunk may split a character
+        chunks: list[str] = []
+        tail = ""
+        wait = POLL_MIN
         deadline = self._mono() + timeout
         while self._mono() < deadline:
             if self.chan.recv_ready():
-                buf += self.chan.recv(65535).decode("utf-8", "replace")
-                text = clean(buf)
-                if PROMPT_RE.search(text.split("\n")[-1]):
-                    return text, True
+                chunk = decoder.decode(self.chan.recv(65535))
+                chunks.append(chunk)
+                tail = (tail + chunk[-TAIL_CHARS:])[-TAIL_CHARS:]
+                if PROMPT_RE.search(clean(tail).split("\n")[-1]):
+                    return clean("".join(chunks)), True
+                wait = POLL_MIN
+            elif getattr(self.chan, "closed", False):
+                break  # the connection is gone: no prompt will come
             else:
-                self._sleep(0.05)
-        return text, False
+                self._sleep(wait)
+                wait = min(wait * 2, POLL_MAX)
+        return clean("".join(chunks)), False
 
     def wait_prompt(self, timeout: float = 30.0) -> tuple[str, bool]:
         return self._read_until_prompt(timeout)

@@ -74,3 +74,31 @@ def test_disallowed_command_is_never_sent():
 
 def test_extract_output_without_prompt():
     assert extract_output("x\nout1\nout2", "x", prompt_back=False) == "out1\nout2\n"
+
+
+class ChunkChan(FakeChan):
+    """Delivers a prepared answer in the given pieces."""
+
+    def __init__(self, pieces):
+        super().__init__()
+        self.q = []
+        self.pieces = pieces
+
+    def send(self, s):
+        self.q = list(self.pieces)
+
+
+def test_prompt_and_characters_split_across_chunks():
+    data = ("show session info\r\n" + "x" * 20000 + " \u00e9\r\n").encode()
+    cut = data.index("\u00e9".encode()) + 1  # in the middle of the two-byte character
+    chan = ChunkChan([data[:cut], data[cut:], b"admin@fw-", b"test(active)> "])
+    text, ok = Shell(chan, timeout=1).run(C.SESSION_INFO)
+    assert ok and text == "x" * 20000 + " \u00e9\n"
+
+
+def test_closed_channel_ends_the_wait_at_once():
+    chan = ChunkChan([b"partial output"])
+    chan.closed = True
+    sleeps = []
+    text, ok = Shell(chan, timeout=60, sleep=sleeps.append).run(C.SESSION_INFO)
+    assert not ok and "partial output" in text and not sleeps
