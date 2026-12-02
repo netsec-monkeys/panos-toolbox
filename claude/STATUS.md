@@ -1,13 +1,14 @@
 # panos-toolbox: STATUS
 
-Updated: 2026-12-01. **Single restart point**: read this file first and open other documents
+Updated: 2026-12-02. **Single restart point**: read this file first and open other documents
 only for detail. State of `develop`, at most one page. Rules: `.claude/rules/memory.md`.
 Running tasks: open pull requests and their `claude/work/` notes.
 
 ## Now
 
-- `develop` is ahead of `main`, not released yet (902 tests passed on 2026-12-01).
-- Latest: README with logo and a quick start for each of the three scripts;
+- `develop` is ahead of `main`, not released yet (905 tests passed, 4 skipped, on 2026-12-02).
+- Latest: faster runtime session dump (cheaper SSH reading, `--sessions-workers` 1-5, default
+  pause 0.05 s); README with logo and a quick start for each of the three scripts;
   the `scripts/runtime_analyzer.py` help lists every capture and report option;
   runtime report lists every POW function with calls (top 12 first, Show all, name filter,
   total microseconds).
@@ -20,7 +21,7 @@ Running tasks: open pull requests and their `claude/work/` notes.
 |---|---|---|
 | tsf-analyzer | in `main`, includes Dataplane Analysis | verify on real TSFs |
 | gp-analyzer | phases 1 and 2 in `main` | more bundles for flows never seen |
-| runtime-analyzer | in `main` (session dump, `--foreign-samples`, new report) | verify the report on a real capture; record the lab validation |
+| runtime-analyzer | in `main` (session dump, `--foreign-samples`, new report); faster dump in `develop` | verify the report on a real capture; record the lab validation |
 | Panorama console | see `docs/console/roadmap.md` | pre-reboot check, version report, optional TLS pinning |
 
 ## Open points
@@ -41,10 +42,13 @@ attempts on the first sample not re-checked; the 100% agreement on the second va
 is only partly covered by the review; real host names can appear in the report; a `--redact`
 option is possible.
 
-**runtime**: to verify on a lab: text of `show session inflight_monitoring status`; row order
+**runtime**: session dump speed judged good by the maintainer, but no figures from a real
+firewall are recorded (page time, gain per worker, management plane load); `start-at` semantics
+(position or session id) unconfirmed. To verify on a lab: text of `show session inflight_monitoring status`; row order
 of `resource-monitor`; external delta sampler; inflight warning, sorting, filters, tooltips.
 Real offenders and extended PBP tested with synthetic data only. HTML size and zoom on large
-captures not measured. Postponed: XML API (also via Panorama), physical firewall.
+captures not measured. Postponed: XML API (also via Panorama; first use: the session dump, at most 5 parallel calls),
+physical firewall.
 
 ## Constraints to keep (runtime)
 
