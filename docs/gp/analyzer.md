@@ -62,7 +62,8 @@ Every tab and panel has its own collapsed help (a "Help" button) written in `rep
   with more than 40 rows start collapsed; the filter expands the panels that contain matches.
 - **Connection timeline**: all attempts of the bundle, with period presets (24 h, 7 d, 30 d,
   All, custom range), outcome and kind filters, text search and a chart of attempts over time.
-  A row opens the details: ordered phase steps (where detailed logs exist), error text and
+  A row opens the details: ordered phase steps (where detailed logs exist) split by the PanGPS
+  `----name----` section markers, highlighted with the time to the next section, error text and
   stage, disconnect reason and session duration, why an attempt is `cancelled` or `expired`, and
   the manual gateway switches of a session. Retry storms are collapsed into one group row.
 - **Findings**: the automatic checks grouped by level, with links to the attempts and

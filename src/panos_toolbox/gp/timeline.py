@@ -213,10 +213,13 @@ class Step:
     level: str = "info"    # info | ok | warn | error
     count: int = 1
     until: datetime | None = None
+    section: str = ""      # name of a ``----<name> starts----`` marker of the service log
 
     def to_dict(self) -> dict:
         out = {"ts": _iso(self.ts), "phase": self.phase, "text": self.text,
                "source": self.source, "level": self.level}
+        if self.section:
+            out["section"] = self.section
         if self.count > 1:
             out["count"] = self.count
             out["until"] = _iso(self.until)
@@ -309,7 +312,7 @@ def _compress(steps: list[Step]) -> list[Step]:
             out[-1].count += s.count
             out[-1].until = s.until or s.ts
             continue
-        out.append(Step(s.ts, s.phase, s.text, s.source, s.level, s.count, s.until))
+        out.append(Step(s.ts, s.phase, s.text, s.source, s.level, s.count, s.until, s.section))
     return out
 
 
@@ -1447,7 +1450,22 @@ _RE_SET_IP = re.compile(r"^Set preferred IP (\S+) for gateway")
 _RE_UPGRADE_VER = re.compile(r"[\d.]+")
 
 
+# a section marker of the service log: four dashes, a name, four dashes
+_RE_SECTION = re.compile(r"^----(?![-\s])(.+?)(?:\s+starts)?\s*(?<!-)----\s*$")
+
+
 def _svc_step(r: Record, source: str, login: bool = False) -> Step | None:
+    sec = _RE_SECTION.match(r.msg)
+    if sec is None:
+        return _svc_plain_step(r, source, login)
+    name = _cap(sec.group(1).strip())
+    step = _svc_plain_step(r, source, False) or \
+        Step(r.ts, "ui", f"Section {name} starts", source, "info")
+    step.section = name
+    return step
+
+
+def _svc_plain_step(r: Record, source: str, login: bool) -> Step | None:
     m = r.msg
     if r.level == "Error" and not _CERT_NOTE.match(m):
         if _BENIGN_ERRORS.search(m):
@@ -1497,7 +1515,7 @@ def _read_service(bundle, st: ParseStats) -> tuple[list[Record], list[str]]:
             m = r.msg
             if m.startswith("msgtype = ") and m[10:].strip() in _SKIP_MSGTYPES:
                 continue
-            if r.level == "Error" or _S_ALT.match(m) or _SVC_KEEP.match(m):
+            if r.level == "Error" or _S_ALT.match(m) or _SVC_KEEP.match(m) or _RE_SECTION.match(m):
                 recs.append(r)
     return recs, used
 

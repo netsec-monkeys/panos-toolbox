@@ -921,3 +921,15 @@ def test_manual_gateway_change_after_a_reconnect_is_a_switch(tmp_path):
         ev(101, "IPSec tunnel creation finished with Gateway gw2.example.test.")]
     a = attempts(build(tmp_path, event=lines))
     assert len(a) == 1 and len(a[0]["details"]["gateway_switches"]) == 1
+
+
+def test_service_section_markers_are_flagged_in_the_steps(tmp_path):
+    a = svc_attempts(tmp_path, [
+        svc(0, "----Portal Processing starts----"),
+        svc(1, "----Portal Pre-login starts----"),
+        svc(2, "----- CheckHip: total bytes read: 10"),
+        svc(3, "----Network Discover starts----"),
+        svc(4, "----Brand New Phase starts----"),
+        svc(9, "--Set state to Connected")])
+    assert [s["section"] for s in a[0]["steps"] if "section" in s] == [
+        "Portal Processing", "Portal Pre-login", "Network Discover", "Brand New Phase"]

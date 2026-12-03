@@ -15,7 +15,7 @@ Fix wrong grouping found by checking a report against its bundle logs:
 6. Auto-reconnects back-dated into the previous attempt (overlapping rows).
 
 ## Areas touched
-`src/panos_toolbox/gp/timeline.py`, `tests/test_gp_timeline.py`, `docs/gp/`, `claude/STATUS.md`
+`src/panos_toolbox/gp/`, `src/panos_toolbox/common/report_theme.py`, `tests/test_gp_timeline.py`, `docs/gp/`, `claude/STATUS.md`
 
 ## Done
 - Fixes 1 to 6 in `timeline.py` with synthetic tests; `docs/gp/` updated.
@@ -24,6 +24,8 @@ Fix wrong grouping found by checking a report against its bundle logs:
 
 - Checked on a full bundle with event logs: failed daily refreshes no longer open attempts, an
   invalid portal followed by a tunnel is one connected login, every tunnel line has a row.
+
+- Report: PanGPS `----name----` section markers highlighted in the attempt steps.
 
 ## Next step
 Maintainer tests the branch on a full bundle (with `pan_gp_event.log`). Before marking the PR ready:
@@ -37,4 +39,4 @@ merge `origin/develop`, run the tests, update `claude/STATUS.md`, delete this no
   abandoned.
 
 ## Tests
-929 passed, 4 skipped; `ruff check` on the gp files clean.
+930 passed, 4 skipped; `ruff check` on the gp files clean.
