@@ -40,7 +40,17 @@ start is inferred:
 * an attempt without a portal contact starts at ``----Network Discover starts----`` when no
   attempt is open;
 * ``----Portal refresh configuration starts----`` is a refresh, never an attempt; lock, unlock
-  and wake alone never start one;
+  and wake alone never start one. The event log writes the same lines for a refresh and for a
+  login: a cycle whose pre-login is within ``PRELOGIN_TOL_S`` of a service-log refresh is
+  skipped; outside the service log, a portal success with no network discovery or gateway line
+  after it is taken as a refresh. A cycle with ``Portal Login starts``, no pre-login answer and
+  ``Unable to fetch the latest Portal configuration`` is a failed refresh with a saved cookie.
+  Any other failed refresh cannot be told apart without the service log;
+* ``portal status is Invalid portal`` followed, within ``settle_s`` and after a new discovery,
+  by a tunnel is one ``connected`` attempt (``details.connected_without_portal``);
+* a login or reconnect that ended on the internal network stops there; a tunnel built later
+  without a new portal cycle is its own ``auto-reconnect`` attempt (also when only the event log
+  shows it) and is not a gateway switch;
 * ``SSO starts.`` marks the first cycle of a new attempt, so it blocks chaining;
 * a cycle is chained to the previous one only if the previous one ended without an outcome
   (credential prompt, SAML prompt, retry), in the same process, for the same portal, never between
@@ -144,6 +154,12 @@ from .logs import EventLine, ParseStats, Record, iter_event_log, iter_records
 CHAIN_GAP_S = 600          # a non-terminal cycle is chained to a start at most this much later
 SSO_WINDOW_S = 2           # `SSO starts.` this close before a start marks an SSO trigger
 MATCH_TOL_S = 5            # detailed-log start versus event-log start
+PRELOGIN_TOL_S = 1         # the same pre-login line in the event log and in the service log
+TUNNEL_TOL_S = 10          # the same tunnel in the event log and in the service log
+REFRESH_SPAN_S = 30        # a portal configuration refresh is over within this time
+TUNNEL_LAG_S = 60          # how late the event log may write the line of a tunnel
+_NO_PORTAL = ("the portal did not answer and the tunnel came up afterwards "
+              "(cached portal configuration, inferred)")
 ERROR_TAIL_S = 10          # an [Error] line this soon after a failure marker is its error text
 SETTLE_S = 120             # a tunnel created this soon after a failure/cancel marker wins
 HIP_WINDOW_S = 120         # first HIP line this soon after connect becomes a step
@@ -197,10 +213,13 @@ class Step:
     level: str = "info"    # info | ok | warn | error
     count: int = 1
     until: datetime | None = None
+    section: str = ""      # name of a ``----<name> starts----`` marker of the service log
 
     def to_dict(self) -> dict:
         out = {"ts": _iso(self.ts), "phase": self.phase, "text": self.text,
                "source": self.source, "level": self.level}
+        if self.section:
+            out["section"] = self.section
         if self.count > 1:
             out["count"] = self.count
             out["until"] = _iso(self.until)
@@ -293,7 +312,7 @@ def _compress(steps: list[Step]) -> list[Step]:
             out[-1].count += s.count
             out[-1].until = s.until or s.ts
             continue
-        out.append(Step(s.ts, s.phase, s.text, s.source, s.level, s.count, s.until))
+        out.append(Step(s.ts, s.phase, s.text, s.source, s.level, s.count, s.until, s.section))
     return out
 
 
@@ -425,6 +444,17 @@ def _event_code(msg: str):
     return code, _EVENT_PAT[code].match(msg)
 
 
+# lines a portal configuration refresh writes (kept away from any open attempt)
+_REFRESH_CODES = frozenset({
+    "CERT", "PRELOGIN_OK", "PRELOGIN_FAIL", "PORTAL_LOGIN", "LOGGING_IN", "COOKIE",
+    "NO_COOKIE_FILE", "AUTH_EMPTY", "AUTH_REJECT", "PORTAL_STATUS", "PORTAL_DONE",
+    "PORTAL_CFG_FAIL", "TRB"})
+# lines that show an attempt going beyond the portal
+_CONNECT_CODES = frozenset({
+    "ND_START", "ND_TYPE", "GW_SELECT", "GW_PRELOGIN", "GW_PRELOGIN_OK", "GW_LOGIN", "GW_CRED",
+    "GW_LOGIN_OK", "GW_CANCEL", "GW_PRELOGIN_FAIL", "GW_CERT_FAIL", "TUN_START", "TUN_OK",
+    "TUN_FAIL"})
+
 _CYCLE_CODES = frozenset({
     "CERT", "PRELOGIN_OK", "PRELOGIN_FAIL", "PORTAL_LOGIN", "LOGGING_IN", "COOKIE",
     "NO_COOKIE_FILE", "AUTH_EMPTY", "AUTH_REJECT", "PORTAL_STATUS", "PORTAL_DONE",
@@ -433,12 +463,61 @@ _CYCLE_CODES = frozenset({
     "TUN_START", "TUN_OK", "TUN_FAIL", "TUN_TYPE_CHG", "TRB", "USER_DISC"})
 
 
+def _failed_fetches(lines: list[EventLine]) -> list[datetime]:
+    """Starts of portal cycles that are failed configuration refreshes.
+
+    A cycle that goes to ``Portal Login starts`` without any pre-login answer and ends with
+    ``Unable to fetch the latest Portal configuration`` is the client refreshing its
+    configuration with a saved cookie, not a user connecting.
+    """
+    out: list[datetime] = []
+    start: datetime | None = None
+    login = False
+    for line in lines:
+        code = _event_code(line.msg)[0]
+        if code == "START":
+            start, login = line.ts, False
+        elif start is None:
+            continue
+        elif (line.ts - start).total_seconds() > REFRESH_SPAN_S \
+                or code in ("PRELOGIN_OK", "PRELOGIN_FAIL"):
+            start = None
+        elif code == "PORTAL_LOGIN":
+            login = True
+        elif code == "PORTAL_CFG_FAIL":
+            if login:
+                out.append(start)
+            start = None
+    return out
+
+
 class _Cycle:
     """One portal cycle of the event log (a chain of cycles is one attempt)."""
 
-    __slots__ = ("cert_code", "disc_during", "end", "err_raw", "errors", "flags", "gateway",
-                 "last", "phase", "portal", "protocol", "prov", "result", "ssl_fallback", "sso",
-                 "stage", "start", "steps", "tunnel_ts", "user")
+    __slots__ = (
+        "cert_code",
+        "disc_during",
+        "end",
+        "err_raw",
+        "errors",
+        "flags",
+        "gateway",
+        "internal_ts",
+        "last",
+        "phase",
+        "portal",
+        "portal_done_ts",
+        "protocol",
+        "prov",
+        "result",
+        "ssl_fallback",
+        "sso",
+        "stage",
+        "start",
+        "steps",
+        "tunnel_ts",
+        "user",
+    )
 
     def __init__(self, start: datetime, sso: bool):
         self.start = start
@@ -457,6 +536,8 @@ class _Cycle:
         self.disc_during = False
         self.cert_code = ""
         self.tunnel_ts: datetime | None = None
+        self.internal_ts: datetime | None = None      # internal network, nothing after it yet
+        self.portal_done_ts: datetime | None = None
         # first failure/cancel marker: (result, ts, raw, stage, raw_is_error_text)
         self.prov: tuple | None = None
 
@@ -503,7 +584,21 @@ class _EventEngine:
     """Streaming segmentation of the event log (see the module docstring)."""
 
     def __init__(self, chain_gap_s: float, sso_window_s: float, error_tail_s: float,
-                 hip_window_s: float, settle_s: float):
+                 hip_window_s: float, settle_s: float, refresh_marks: list[datetime] | None = None,
+                 service_span: tuple[datetime, datetime] | None = None):
+        # refreshes seen by the service log, and the period that log covers
+        self.refresh_marks = sorted(refresh_marks or [])
+        self.service_span = service_span
+        self.refresh: list | None = None          # [start, status] while a refresh is logging
+        self.refreshes: list[tuple[datetime, str]] = []
+        # connection activity outside any cycle (auto-reconnect): first and last line
+        self.nd_start: datetime | None = None
+        self.nd_last: datetime | None = None
+        self.nd_first = ""                        # the line that opened it
+        self.rediscovery = False                  # a discovery ran since the last tunnel
+        self.manual_gw = False
+        self.gw_user = ""
+        self.portal_failed: list | None = None    # [attempt, a discovery ran after the failure]
         self.chain_gap = timedelta(seconds=chain_gap_s)
         self.sso_window = timedelta(seconds=sso_window_s)
         self.error_tail = timedelta(seconds=error_tail_s)
@@ -532,7 +627,27 @@ class _EventEngine:
         code, m = _event_code(msg)
         is_err = line.level == "Error"
 
+        if self.refresh is not None and code != "START":
+            if (ts - self.refresh[0]).total_seconds() > REFRESH_SPAN_S:
+                self._end_refresh()
+            elif is_err or code in _REFRESH_CODES:
+                if code == "PORTAL_STATUS":
+                    self.refresh[1] = m.group(1)
+                elif code == "PORTAL_CFG_FAIL":
+                    self.refresh[1] = "Failed"
+                if code in ("PORTAL_DONE", "PORTAL_CFG_FAIL") \
+                        or code == "PORTAL_STATUS" and m.group(1) != "Connected":
+                    self._end_refresh()
+                return
+
         cyc = self.cur
+        if cyc is not None and cyc.prov is None and cyc.internal_ts is not None \
+                and ts - cyc.internal_ts > self.settle:
+            self._terminal(cyc, cyc.internal_ts, "internal")
+            cyc = None
+        if cyc is not None and self._looks_like_refresh(cyc, ts):
+            self._drop_as_refresh(cyc)
+            cyc = None
         if cyc is not None and cyc.prov is not None and ts - cyc.prov[1] > self.settle:
             self._settle(cyc)          # nothing rescued the provisional failure
             cyc = None
@@ -548,19 +663,107 @@ class _EventEngine:
 
         self._restore_line(ts, code, m, msg, is_err)
         self._session_line(ts, code, m, msg, is_err)
+        if cyc is None:
+            self._outside_line(ts, code, m)
 
         if cyc is not None:
             if is_err or code in _CYCLE_CODES:
                 cyc.last = ts
             self._cycle_line(cyc, ts, code, m, msg, is_err)
-        elif code == "TUN_OK" and self.last_login is not None:
+
+    # ------------------------------------------------------------------ outside any cycle
+    def _outside_line(self, ts, code, m) -> None:
+        """Lines after an attempt ended: client-started reconnects and manual gateway switches."""
+        if code in ("ND_START", "GW_PRELOGIN", "GW_LOGIN", "GW_LOGIN_OK", "TUN_START"):
+            if self.nd_start is None or ts - self.nd_last > self.chain_gap:
+                self.nd_start = ts
+                self.nd_first = ("Network discovery started" if code == "ND_START"
+                                 else "Gateway connection started")
+            self.nd_last = ts
+        if code == "ND_START":
+            self.rediscovery = True
+            if self.portal_failed is not None:
+                self.portal_failed[1] = True
+        elif code == "ND_TYPE" and m.group(1) == "internal":
+            self.nd_start = None
+            self.portal_failed = None
+        elif code == "GW_LOGIN_OK":
+            self.manual_gw = m.group(1) == "Manual"
+            self.gw_user = unquote(m.group(3)).strip().rstrip(".")
+        elif code == "TUN_OK":
+            failed = self.portal_failed
+            if failed is not None and failed[1] and ts - failed[0].end <= self.settle:
+                self._connected_without_portal(failed[0], ts, m.group(2), m.group(1))
+                return
             ended = self.last_down[0] if self.last_down else None
-            if self.sess is not None or (ended and ts - ended <= self.chain_gap):
+            if (self.manual_gw or not self.rediscovery) and self.last_login is not None \
+                    and (self.sess is not None or ended and ts - ended <= self.chain_gap):
                 sw = self.last_login.details.setdefault("gateway_switches", [])
                 sw.append({"time": _iso(ts), "gateway": m.group(2), "protocol": m.group(1)})
+            elif self.nd_start is not None and self.restore is None \
+                    and ts - self.nd_last <= self.chain_gap:
+                self._reconnected(ts, m.group(2), m.group(1))
+            self._tunnel_seen()
+
+    def _tunnel_seen(self) -> None:
+        self.nd_start, self.rediscovery, self.manual_gw = None, False, False
+        self.portal_failed = None
+
+    def _connected_without_portal(self, att: Attempt, ts: datetime, gateway: str,
+                                  protocol: str) -> None:
+        """The portal did not answer, yet the same attempt built the tunnel."""
+        att.details["portal_error"] = att.error_raw
+        att.details["connected_without_portal"] = _NO_PORTAL
+        att.outcome, att.end = "connected", ts
+        att.error_raw = att.error_text = att.error_stage = att.error_category = ""
+        att.gateway, att.protocol, att.user = gateway, protocol, att.user or self.gw_user
+        att.steps.append(Step(ts, "connected", _cap(f"{protocol} tunnel created with {gateway}"),
+                              self.cur_file, "ok"))
+        self.sess = _Session(att, ts)
+        self.last_connected = self.last_login = att
+        self._tunnel_seen()
+
+    def _reconnected(self, ts: datetime, gateway: str, protocol: str) -> None:
+        """A tunnel the client created on its own after a network discovery."""
+        att = Attempt(KIND_RECONNECT, self.nd_start, ts, "connected", sources=[SRC_EVENT])
+        att.gateway, att.protocol, att.user = gateway, protocol, self.gw_user
+        att.portal = self.last_connected.portal if self.last_connected else ""
+        att.trigger = "unknown"
+        att.steps = [Step(att.start, "network-discovery", self.nd_first, self.cur_file, "info"),
+                     Step(ts, "connected", _cap(f"{protocol} tunnel created with {gateway}"),
+                          self.cur_file, "ok")]
+        self.attempts.append(att)
+        self.sess = _Session(att, ts)
+        self.last_connected = self.last_login = att
+
+    # ------------------------------------------------------------------ portal refreshes
+    def add_refresh_marks(self, marks: list[datetime]) -> None:
+        self.refresh_marks = sorted(self.refresh_marks + marks)
+
+    def _is_refresh(self, ts: datetime) -> bool:
+        i = bisect.bisect_left(self.refresh_marks, ts - timedelta(seconds=PRELOGIN_TOL_S))
+        return i < len(self.refresh_marks) and \
+            self.refresh_marks[i] <= ts + timedelta(seconds=PRELOGIN_TOL_S)
+
+    def _end_refresh(self) -> None:
+        self.refreshes.append((self.refresh[0], self.refresh[1]))
+        self.refresh = None
+
+    def _looks_like_refresh(self, cyc: _Cycle, ts: datetime) -> bool:
+        """Without the service log: a portal login that no gateway activity ever follows."""
+        if cyc.portal_done_ts is None or "connecting" in cyc.flags or cyc.prov is not None \
+                or len(self.chain) != 1 or ts - cyc.portal_done_ts <= self.settle:
+            return False
+        span = self.service_span
+        return span is None or not span[0] <= cyc.start <= span[1]
+
+    def _drop_as_refresh(self, cyc: _Cycle) -> None:
+        self.refreshes.append((cyc.start, "Connected"))
+        self.cur, self.chain = None, []
 
     # ------------------------------------------------------------------ lifecycle
     def _service(self, ts, code) -> None:
+        self.portal_failed = None
         if self.cur is not None:
             self.cur.last = ts
             self._close_cycle()
@@ -573,13 +776,22 @@ class _EventEngine:
             self._record_down(ts, "service stopped", by_user=False)
 
     def _start(self, ts: datetime) -> None:
+        if self.refresh is not None:
+            self._end_refresh()
+        if self._is_refresh(ts):        # not an attempt: leaves an open attempt alone
+            self.refresh = [ts, ""]
+            return
         if self.cur is not None:
-            self._close_cycle()
+            if self._looks_like_refresh(self.cur, ts):
+                self._drop_as_refresh(self.cur)
+            else:
+                self._close_cycle()
         if self.restore is not None:
             self._end_restore(ts, "abandoned", "superseded by a new login")
         if self.chain and ts - self.chain[-1].last > self.chain_gap:
             self._finalise(self.chain, "abandoned")
             self.chain = []
+        self.portal_failed = None
         sso = self.last_sso is not None and ts - self.last_sso <= self.sso_window
         cyc = _Cycle(ts, sso)
         self.chain.append(cyc)
@@ -588,6 +800,8 @@ class _EventEngine:
                    "Portal pre-login started" + (" (SSO trigger)" if sso else ""))
 
     def finish(self) -> list[Attempt]:
+        if self.refresh is not None:
+            self._end_refresh()
         if self.cur is not None:
             self._close_cycle()
         if self.chain:
@@ -647,6 +861,9 @@ class _EventEngine:
         if cyc.prov is not None:
             self._settle(cyc)
             return
+        if cyc.internal_ts is not None:
+            self._terminal(cyc, cyc.internal_ts, "internal")
+            return
         self.cur = None
         fl = cyc.flags
         if "prompt" in fl:
@@ -675,6 +892,9 @@ class _EventEngine:
             if cyc.prov is not None or "portal_ok" in fl and "prompt" not in fl:
                 self._provisional(cyc, ts, "failed", msg, cyc.phase, True)
             return
+        if code in _CONNECT_CODES:
+            fl.add("connecting")
+            cyc.internal_ts = ts if code == "ND_TYPE" and m.group(1) == "internal" else None
         if code == "CERT":
             cyc.cert_code = m.group(1)
             if m.group(1).lower() != "0x1002":
@@ -726,6 +946,7 @@ class _EventEngine:
                 self._provisional(cyc, ts, "failed", msg, "portal-auth")
         elif code == "PORTAL_DONE":
             fl.add("portal_ok")
+            cyc.portal_done_ts = ts
             self._set_portal(cyc, m.group(1))
             cyc.portal = m.group(1)
             cyc.phase = "portal-auth"
@@ -792,6 +1013,7 @@ class _EventEngine:
             step(cyc.steps, ts, "connected", f"{m.group(1)} tunnel created with {m.group(2)}", "ok")
             if cyc.prov is not None and cyc.prov[0] == "cancelled":
                 cyc.disc_during = True
+            self._tunnel_seen()
             self._terminal(cyc, ts, "connected")
         elif code == "TUN_FAIL":
             cyc.gateway = cyc.gateway or m.group(1)
@@ -833,9 +1055,15 @@ class _EventEngine:
                 att.details["disconnect_requested_during_connect"] = True
             self.sess = _Session(att, last.tunnel_ts)
             self.last_connected = self.last_login = att
+        elif result == "internal":
+            att.outcome, att.end = "internal", last.end
+            self.last_login = None
+            self._tunnel_seen()
         elif result == "failed":
             att.outcome, att.end = "failed", last.end
             att.set_error(last.err_raw or "attempt failed", last.stage)
+            if "Invalid portal" in last.err_raw:
+                self.portal_failed = [att, False]
         elif result == "cancelled":
             att.outcome, att.end = "cancelled", last.end
             att.details["cancel_evidence"] = (
@@ -1003,6 +1231,7 @@ class _Detail:
     sources: set[str] = field(default_factory=set)
     disconnect: dict | None = None
     details: dict = field(default_factory=dict)
+    prelogins: list[datetime] = field(default_factory=list)   # portal pre-logins of the attempt
     ui_outcome: str = ""          # settled UI state seen by the agent
     i0: int = 0                   # record index range in the kept service records
     i1: int = 0
@@ -1017,6 +1246,7 @@ _S_RULES = [
     ("MSGTYPE", r"msgtype = ([\w-]+)\s*$"),
     ("PSTART", r"----Portal Processing starts----"),
     ("REFRESH", r"----Portal refresh configuration starts----"),
+    ("PRELOGIN", r"----Portal Pre-login starts----"),
     ("NDSTART", r"----Network Discover starts----"),
     ("SSO", r"SSO starts\."),
     ("SKIPSAML", r"Skip portal prelgoin for saml"),
@@ -1041,6 +1271,7 @@ _S_RULES = [
     ("NETTYPE", r"NetworkDiscoverThread: network type is (internal|external)\."),
     ("DISCOK", r"NetworkDiscoverThread: PortalStatus is (\d), HasLoggedOnGateway is (\d)"),
     ("NOTUN", r"gateway (\S+) does not need tunnel"),
+    ("NOGWINT", r"Gateway count is 0 for internal network"),
     ("DISCFAIL", r"NetworkDiscoverThread: failed to discover (internal|external) network"),
     ("NOGW", r"number of successfully returned gateways is 0"),
     ("GWCANCEL", r"User canceled login to gateway (\S+?)\.?$"),
@@ -1219,7 +1450,22 @@ _RE_SET_IP = re.compile(r"^Set preferred IP (\S+) for gateway")
 _RE_UPGRADE_VER = re.compile(r"[\d.]+")
 
 
+# a section marker of the service log: four dashes, a name, four dashes
+_RE_SECTION = re.compile(r"^----(?![-\s])(.+?)(?:\s+starts)?\s*(?<!-)----\s*$")
+
+
 def _svc_step(r: Record, source: str, login: bool = False) -> Step | None:
+    sec = _RE_SECTION.match(r.msg)
+    if sec is None:
+        return _svc_plain_step(r, source, login)
+    name = _cap(sec.group(1).strip())
+    step = _svc_plain_step(r, source, False) or \
+        Step(r.ts, "ui", f"Section {name} starts", source, "info")
+    step.section = name
+    return step
+
+
+def _svc_plain_step(r: Record, source: str, login: bool) -> Step | None:
     m = r.msg
     if r.level == "Error" and not _CERT_NOTE.match(m):
         if _BENIGN_ERRORS.search(m):
@@ -1269,7 +1515,7 @@ def _read_service(bundle, st: ParseStats) -> tuple[list[Record], list[str]]:
             m = r.msg
             if m.startswith("msgtype = ") and m[10:].strip() in _SKIP_MSGTYPES:
                 continue
-            if r.level == "Error" or _S_ALT.match(m) or _SVC_KEEP.match(m):
+            if r.level == "Error" or _S_ALT.match(m) or _SVC_KEEP.match(m) or _RE_SECTION.match(m):
                 recs.append(r)
     return recs, used
 
@@ -1382,7 +1628,9 @@ class _SvcEngine:
         self.restore: _Detail | None = None
         self.rst: dict = {}
         self.last_done: _Open | None = None
+        self.portal_failed: list | None = None    # [detail, pid]: an invalid portal answer
         self.sso_seen = 0
+        self.refresh_marks: list[datetime] = []
         self.stats = {"cycles": 0, "chained": 0, "sso_follow_up": 0, "sso_first": 0}
 
     # ------------------------------------------------------------------ helpers
@@ -1560,7 +1808,8 @@ class _SvcEngine:
         for i, r in enumerate(self.recs):
             code, m = _scode(r.msg)
             if code == "":
-                if r.level == "Error" and self.open is not None and self.open.pid == r.pid:
+                if r.level == "Error" and self.open is not None and self.open.pid == r.pid \
+                        and (r.ts - self.open.last_ts).total_seconds() <= self.chain_gap:
                     self.open.last_ts = r.ts
                 continue
             if r.pid in self.dead:
@@ -1642,7 +1891,18 @@ class _SvcEngine:
         if code == "PSTART":
             self._on_cycle(i, r)
             return
+        if code == "PRELOGIN":
+            c = self.tcyc.get(key)
+            if c is None:
+                return
+            if c.refresh:
+                if c.msgtype == "refresh-configuration":
+                    self.refresh_marks.append(ts)
+            elif self.open is not None and c in self.open.cyc:
+                self.open.d.prelogins.append(ts)
+            return
         if code == "REFRESH":
+            self.refresh_marks.append(ts)
             c = _PC(ts, i, pid, tid, "refresh-configuration")
             c.refresh = True
             self.tcyc[key] = c
@@ -1673,6 +1933,8 @@ class _SvcEngine:
         if code == "NDSTART":
             self._on_discover(i, r)
             return
+        if self.open is None and self.portal_failed is not None and code != "NDSTART":
+            self._without_portal(i, r, code, m)
         o = self.open
         if o is None or (o.pid != pid and code != "DISCONNECT"):
             if code == "DISCONNECT":
@@ -1684,6 +1946,7 @@ class _SvcEngine:
     # ------------------------------------------------------------------ cycles
     def _on_cycle(self, i: int, r: Record) -> None:
         ts, pid, tid = r.ts, r.pid, r.tid
+        self.portal_failed = None
         if self.pid is None:
             self.pid = pid
         mt = self.msgtype.get((pid, tid))
@@ -1718,6 +1981,28 @@ class _SvcEngine:
             self._failure(o, i, r.ts, r.msg, "portal-auth", "certificate")
         elif st == "Invalid portal":
             self._failure(o, i, r.ts, r.msg, "portal-prelogin", "portal-unreachable")
+            self.portal_failed = [o.d, o.pid]
+
+    def _without_portal(self, i: int, r: Record, code: str, m) -> None:
+        """Lines after an invalid portal answer: the tunnel may still come up."""
+        d, pid = self.portal_failed
+        if r.pid != pid or (r.ts - d.end).total_seconds() > SETTLE_S \
+                or code == "NETTYPE" and m.group(1) == "internal":
+            self.portal_failed = None
+        elif code == "GWSEL":
+            d.gateway = m.group(1).rstrip(",")
+        elif code == "SETIP":
+            d.tunnel_ip = m.group(1)
+        elif code == "IPSEC":
+            d.protocol = "IPSec"
+        elif code in ("TUNOK", "TUNCREATED"):
+            d.details["tunnel_up"] = True
+        elif code == "STATE" and m.group(1) == "Connected" and d.details.get("tunnel_up"):
+            d.details["portal_error"] = d.error_raw
+            d.details["connected_without_portal"] = _NO_PORTAL
+            d.outcome, d.end, d.i1 = "connected", r.ts, i
+            d.error_raw = d.error_stage = d.category = ""
+            self.portal_failed = None
 
     def _failure(self, o: _Open, i: int, ts: datetime, raw: str, stage: str, category: str,
                  fail: bool = True) -> None:
@@ -1727,6 +2012,7 @@ class _SvcEngine:
 
     def _on_discover(self, i: int, r: Record) -> None:
         ts, pid = r.ts, r.pid
+        self.portal_failed = None
         o = self.open
         if o is not None and o.pid != pid:
             self._close_open(ts, i, "service restarted")
@@ -1734,6 +2020,10 @@ class _SvcEngine:
         if o is not None and o.pending == "cancelled" and not (
                 o.cancel_ts is not None and (ts - o.cancel_ts).total_seconds() <= 90):
             self._close_open(ts, i)
+            o = None
+        if o is not None and o.d.kind == KIND_RECONNECT and \
+                (ts - o.last_ts).total_seconds() > self.chain_gap:
+            self._close_open(ts, i)             # silent for too long: another rediscovery
             o = None
         if o is not None and o.d.kind in (KIND_LOGIN, KIND_PRELOGON, KIND_RECONNECT):
             o.last_ts = ts
@@ -1744,9 +2034,10 @@ class _SvcEngine:
         if o is not None:
             self._close_open(ts, i)
         ld = self.last_done
-        if ld is not None and ld.d.kind == KIND_RECONNECT and ld.pid == pid and ld.d.end is not None \
-                and not ld.cyc and 0 <= (ts - ld.d.end).total_seconds() <= 2 \
-                and ld.d.outcome in ("internal", "connected") and ld.d in self.out:
+        if ld is not None and ld.pid == pid and ld.d.end is not None \
+                and 0 <= (ts - ld.d.end).total_seconds() <= 2 and ld.d in self.out \
+                and (ld.d.outcome == "internal"
+                     or ld.d.outcome == "connected" and ld.d.kind == KIND_RECONNECT and not ld.cyc):
             self.out.remove(ld.d)       # a second discovery round right after: same attempt
             ld.d.outcome, ld.d.end = "", None
             ld.pending, ld.net = "", ""
@@ -1758,8 +2049,9 @@ class _SvcEngine:
         o.d.trigger = self._reconnect_trigger(ts)
         for ref in (self.last_disc, self.last_route):
             when = ref[0] if isinstance(ref, tuple) else ref
-            if when is not None and 0 <= (ts - when).total_seconds() <= 30 and when < o.d.start:
-                o.d.start = when
+            if when is not None and 0 <= (ts - when).total_seconds() <= 30 and when < o.d.start \
+                    and (ld is None or ld.d.end is None or when >= ld.d.end):
+                o.d.start = when        # never back into the previous attempt
         j = i
         while j > 0 and self.recs[j - 1].ts >= o.d.start and self.recs[j - 1].pid == pid:
             j -= 1
@@ -1819,8 +2111,8 @@ class _SvcEngine:
             o.net = m.group(1)
             if m.group(1) == "internal":
                 o.internal = True
-        elif code in ("DISCOK", "NOTUN"):
-            if o.net == "internal" and (code == "NOTUN" or m.group(1) == "1"):
+        elif code in ("DISCOK", "NOTUN", "NOGWINT"):
+            if o.net == "internal" and (code != "DISCOK" or m.group(1) == "1"):
                 o.gw_prompt = False
                 if o.pending != "cancelled":
                     self._done(o, "internal", ts, i)
@@ -2371,6 +2663,32 @@ def _nearest(starts: list[datetime], used: set, ts: datetime, tol: float) -> int
     return best
 
 
+def _same_tunnel(reconnects: list[Attempt], d: _Detail) -> Attempt | None:
+    """The event-log reconnect that created the tunnel of this detailed-log reconnect."""
+    if d.kind != KIND_RECONNECT or d.outcome != "connected" or d.end is None:
+        return None
+    slack = timedelta(seconds=2)
+    near = [(abs((a.end - d.end).total_seconds()), a.start, a) for a in reconnects]
+    # the event log can write the tunnel line well after the detailed log saw the tunnel
+    near = [x for x in near if x[0] <= TUNNEL_TOL_S
+            or d.start - slack <= x[1] <= d.end and 0 <= (x[2].end - d.end).total_seconds()
+            <= TUNNEL_LAG_S]
+    return min(near, key=lambda x: x[:2])[2] if near else None
+
+
+def _internal_login_around(attempts: list[Attempt], d: _Detail) -> Attempt | None:
+    """The internal-network login whose span holds this internal rediscovery."""
+    if d.kind != KIND_RECONNECT or d.outcome != "internal" or d.end is None:
+        return None
+    slack = timedelta(seconds=2)
+    for a in attempts:
+        if a.kind in (KIND_LOGIN, KIND_PRELOGON) and a.outcome == "internal" \
+                and SRC_EVENT in a.sources and a.end is not None \
+                and a.start <= d.start and d.end <= a.end + slack:
+            return a
+    return None
+
+
 def _attach(att: Attempt, d: _Detail) -> None:
     """Fold a detailed-log attempt into an event-log attempt (event log stays authoritative)."""
     att.sources.extend(s for s in sorted(d.sources) if s not in att.sources)
@@ -2587,22 +2905,7 @@ def _build(bundle, chain_gap_s, match_tol_s, max_text, storm_min, storm_gap_s, t
               "error_tail_s": error_tail_s, "settle_s": settle_s}
     limitations: list[str] = []
 
-    # ---- event log
-    ev_names = bundle.rotation(EVENT_STEM)
-    ev_stats = ParseStats()
-    engine = _EventEngine(chain_gap_s, sso_window_s, error_tail_s, hip_window_s,
-                          settle_s)
-    used_ev: list[str] = []
-    for name in ev_names:
-        text = bundle.read_text(name, "timeline")
-        if not text:
-            continue
-        used_ev.append(name)
-        for line in iter_event_log(text, name, ev_stats):
-            engine.feed(line)
-    attempts: list[Attempt] = engine.finish()
-
-    # ---- detailed logs
+    # ---- detailed logs (read first: the service log tells which pre-logins are refreshes)
     svc_stats, agent_stats = ParseStats(), ParseStats()
     svc_recs, used_svc = _read_service(bundle, svc_stats)
     agent_evs, used_agent = _read_agent(bundle, agent_stats)
@@ -2611,6 +2914,25 @@ def _build(bundle, chain_gap_s, match_tol_s, max_text, storm_min, storm_gap_s, t
     for d in details:
         _make_steps(svc_recs, d, login=d.kind != KIND_RESTORE)
     _service_post(svc_recs, details, hip_window_s)
+
+    # ---- event log
+    ev_names = bundle.rotation(EVENT_STEM)
+    ev_stats = ParseStats()
+    span = (svc_stats.first, svc_stats.last) if svc_stats.first and svc_stats.last else None
+    engine = _EventEngine(chain_gap_s, sso_window_s, error_tail_s, hip_window_s, settle_s,
+                          engine_svc.refresh_marks if engine_svc else None, span)
+    used_ev: list[str] = []
+    ev_lines: list[EventLine] = []
+    for name in ev_names:
+        text = bundle.read_text(name, "timeline")
+        if not text:
+            continue
+        used_ev.append(name)
+        ev_lines.extend(iter_event_log(text, name, ev_stats))
+    engine.add_refresh_marks(_failed_fetches(ev_lines))
+    for line in ev_lines:
+        engine.feed(line)
+    attempts: list[Attempt] = engine.finish()
 
     # ---- match detailed attempts to event-log attempts
     cross = {"matched": 0, "outcome_agree": 0, "outcome_differ": [], "detail_only": 0,
@@ -2621,10 +2943,16 @@ def _build(bundle, chain_gap_s, match_tol_s, max_text, storm_min, storm_gap_s, t
     used: dict = {KIND_LOGIN: set(), KIND_RESTORE: set()}
     starts = {k: [a.start for a in v] for k, v in by_kind.items()}
     new: list[Attempt] = []
+    reconnects = [a for a in attempts if a.kind == KIND_RECONNECT]
     ev_last = ev_stats.last
     for d in details:
         g = group.get(d.kind)
         j = _nearest(starts[g], used[g], d.start, match_tol_s) if g and by_kind[g] else -1
+        if j < 0 and g == KIND_LOGIN and d.prelogins and by_kind[g]:
+            # the event log starts at the pre-login, which can wait for captive portal detection
+            j = _nearest(starts[g], used[g], d.prelogins[0], PRELOGIN_TOL_S)
+            if j >= 0:
+                by_kind[g][j].start = min(by_kind[g][j].start, d.start)
         if j >= 0:
             used[g].add(j)
             att = by_kind[g][j]
@@ -2635,8 +2963,24 @@ def _build(bundle, chain_gap_s, match_tol_s, max_text, storm_min, storm_gap_s, t
             else:
                 cross["outcome_agree"] += 1
         else:
-            new.append(_from_detail(d))
-            cross["detail_only"] += 1
+            login = _internal_login_around(attempts, d)
+            if login is not None:       # a second discovery of that login, not a new attempt
+                login.steps.extend(d.steps)
+                continue
+            att = _from_detail(d)
+            same = _same_tunnel(reconnects, d)
+            if same is not None:        # the event log saw this reconnect too: keep one row
+                reconnects.remove(same)
+                attempts.remove(same)
+                att.sources.insert(0, SRC_EVENT)
+                att.steps = same.steps + att.steps
+                att.disconnect = same.disconnect or att.disconnect
+                att._post += same._post
+                cross["matched"] += 1
+                cross["outcome_agree"] += 1
+            else:
+                cross["detail_only"] += 1
+            new.append(att)
     attempts.extend(new)
 
     # ---- agent log: steps, trigger and UI state of every attempt, then agent-only periods
@@ -2685,6 +3029,11 @@ def _build(bundle, chain_gap_s, match_tol_s, max_text, storm_min, storm_gap_s, t
                            "from PanGPS/PanGPA only.")
     if not used_ev:
         limitations.append("No event log: attempts and restores come from the detailed logs only.")
+    if engine.refreshes:
+        bad = sum(1 for _, status in engine.refreshes if status not in ("", "Connected"))
+        limitations.append(f"Portal configuration refreshes in the event log: "
+                           f"{len(engine.refreshes)}, not listed as attempts "
+                           f"({bad} without a successful portal answer).")
     if used_ev and (used_svc or used_agent):
         limitations.append("Steps exist only where PanGPS/PanGPA overlap the attempt.")
     if used_ev:

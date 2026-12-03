@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from runtime_synthetic import build_capture, iface_text
 
@@ -6,6 +7,7 @@ from panos_toolbox.runtime.analysis import (
     RT_THRESHOLDS,
     _cpu_heat,
     _delta,
+    _pow,
     _throughput,
     analyze,
 )
@@ -37,7 +39,51 @@ def test_pow_intervals_use_ac_differences(tmp_path):
     assert len(p["intervals"]) == 3
     # avg per interval = delta ac-total-us / delta ac-count = 11 us for flow_fastpath
     assert p["groups"]["flow_fastpath"]["avg_us"] == [11.0, 11.0, 11.0]
-    assert "dfa_match" in p["funcs"] and len(p["funcs"]) <= RT_THRESHOLDS["top_pow_funcs"]
+    f = p["funcs"]["dfa_match"]
+    assert (f["calls"], f["total_us"], f["max_avg"], f["mean_avg"]) == (9_000_000, 33_000_000, 3.67, 3.67)
+    assert p["top_funcs"] == RT_THRESHOLDS["top_pow_funcs"]
+
+
+def test_pow_single_sample_lists_accumulated_functions():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    text = "\n".join([head.replace("group", "group", 1).replace("func", "group", 1),
+                      "flow_np 1 1.0 1 1 1 1.0 1 1", "", head,
+                      "a 9 1.0 1 1 70 2.0 10 20", "b 9 1.0 1 1 5 1.0 40 40", "idle 9 1.0 1 1 0 0.0 0 0"])
+    out = _pow([SimpleNamespace(t="t1", text=text)], RT_THRESHOLDS)
+    assert out["intervals"] == [] and list(out["funcs"]) == ["b", "a"]
+    a = out["funcs"]["a"]
+    assert (a["ac_total_us"], a["ac_avg_us"], a["ac_count"], a["ac_max_us"]) == (20, 2.0, 10, 70)
+    assert a["total_us"] is None and a["calls"] is None and a["category"] == "other"
+    assert out["groups"]["flow_np"]["info"]["ac_count"] == 1
+
+
+def test_pow_rows_carry_accumulated_figures_and_flags():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    group = head.replace("func", "group", 1) + "\nflow_np 1 1.0 1 1 1 1.0 1 1\n\n" + head
+
+    def sample(k):  # the current avg-us is 10x the since-restart average: AVG_DRIFT
+        return SimpleNamespace(t=f"t{k}", text="\n".join(
+            [group, f"slow_fn 90 50.0 100 5000 90 5.0 {1000 * k} {5000 * k}"]))
+
+    out = _pow([sample(1), sample(2)], RT_THRESHOLDS)
+    f = out["funcs"]["slow_fn"]
+    assert f["ac_count"] == 2000 and f["ac_total_us"] == 10000 and f["total_us"] == 5000
+    assert "AVG_DRIFT" in {x["code"] for x in f["flags"]}
+
+
+def test_pow_keeps_every_function_with_calls():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    group = head.replace("func", "group", 1) + "\nflow_np 1 1.0 1 1 1 1.0 1 1\n\n" + head
+
+    def sample(k):
+        rows = [f"f{i:02d} 9 1.0 1 1 9 1.0 {100 * k} {100 * k * (i + 1)}" for i in range(30)]
+        rows.append("idle 9 1.0 1 1 9 1.0 5 50")  # accumulated only: listed, no capture time
+        return SimpleNamespace(t=f"t{k}", text="\n".join([group, *rows]))
+
+    out = _pow([sample(1), sample(2), sample(3)], {**RT_THRESHOLDS, "top_pow_funcs": 3})
+    assert list(out["funcs"]) == [f"f{i:02d}" for i in range(29, -1, -1)] + ["idle"]
+    assert out["funcs"]["f29"]["total_us"] == 6000 and out["top_funcs"] == 3
+    assert out["funcs"]["idle"]["total_us"] == 0 and out["funcs"]["idle"]["ac_total_us"] == 50
 
 
 def test_delta_aggregation_and_late_counter(tmp_path):
@@ -273,3 +319,25 @@ def test_foreign_samples_option_on_the_command_line(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         analyzer.main([str(folder), "--foreign-samples", "bogus"])
+
+
+def test_pow_hist_from_pow_all_sample():
+    head = "func max-us avg-us count total-us ac-max-us ac-avg-us ac-count ac-total-us"
+    tables = "\n".join([head.replace("func", "group", 1), "flow_np 1 1.0 1 1 1 1.0 1 1", "", head,
+                        "a 9 1.0 1 1 9 1.0 10 20"])
+    bins = ["col avg-ticks avg-us count total-us"] + [f"{i} 10 {u}.0 {c} {u * c}" for i, (u, c) in
+                                                      enumerate([(10, 5000), (200000, 1)])]
+    text = "\n".join([tables, "", "a (func)", *bins])
+    out = _pow([SimpleNamespace(t="t1", text=tables)], RT_THRESHOLDS, [SimpleNamespace(t="t2", text=text)])
+    rows = out["hist"]["rows"]
+    assert out["hist"]["t"] == "t2" and [h["name"] for h in rows] == ["a"] and rows[0]["count"] == 5001
+    assert "TAIL" in {f["code"] for f in rows[0]["flags"]}
+    assert any("long tail" in b["text"] for b in out["banner"])
+    assert _pow([SimpleNamespace(t="t1", text=tables)], RT_THRESHOLDS)["hist"]["rows"] == []
+
+
+def test_pow_all_capture_end_to_end(tmp_path):
+    blob = analyze(build_capture(tmp_path, scenario=("pow-all",)))
+    rows = {h["name"]: h for h in blob["pow"]["hist"]["rows"]}
+    assert set(rows) == {"dfa_match", "aho_scan"}
+    assert "TAIL" in {f["code"] for f in rows["aho_scan"]["flags"]} and not rows["dfa_match"]["flags"]

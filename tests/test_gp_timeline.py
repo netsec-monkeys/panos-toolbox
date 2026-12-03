@@ -684,3 +684,252 @@ def test_automatic_rediscoveries_in_agent_only_periods_are_collapsed(tmp_path):
                   w(t + 5, "Dialog Status is going to change from Connecting to Connected.")]
     a = attempts(build(tmp_path, agent_lines=lines))
     assert len(a) < 6
+
+
+# ---------------------------------------------------------------------------- grouping rules
+def refresh_event(t: float, status: str = "Connected"):
+    """Event lines of a portal configuration refresh: it looks like the start of a login."""
+    out = [ev(t, "Started the Portal pre-login"),
+           ev(t + 0.2, "Portal pre-login result received"),
+           ev(t + 0.3, "Portal Login starts"),
+           ev(t + 0.4, f"portal status is {status}")]
+    if status == "Connected":
+        out.append(ev(t + 0.5, f"Portal login completed with address {PORTAL} and conect method "
+                               "of on-demand."))
+    return out
+
+
+def refresh_service(t: float):
+    return [svc(t - 0.1, "msgtype = refresh-configuration"),
+            svc(t - 0.09, "----Portal refresh configuration starts----"),
+            svc(t, "----Portal Pre-login starts----")]
+
+
+def auto_tunnel_event(t: float):
+    return [ev(t, "Network discovery started."), ev(t + 1, "Discovering external network."),
+            ev(t + 2, f"Auto Gateway login finished with address {GW} and user {USER}."),
+            ev(t + 3, f"Trying to create tunnel with gateway {GW}"),
+            ev(t + 9, f"IPSec tunnel creation finished with Gateway {GW}.")]
+
+
+def test_refresh_known_to_the_service_log_is_not_a_login(tmp_path):
+    for status in ("Connected", "Invalid portal"):
+        tl = build(tmp_path, event=success(0.0) + refresh_event(1000.0, status)
+                   + auto_tunnel_event(5000.0),
+                   service=service_login(0.0) + refresh_service(1000.0))
+        assert [a["outcome"] for a in logins(tl)] == ["connected"]
+        notes = " ".join(tl.to_dict()["coverage"]["limitations"])
+        assert "refreshes in the event log: 1" in notes
+        assert ("(1 without" in notes) is (status != "Connected")
+
+
+def test_refresh_does_not_disturb_an_open_attempt(tmp_path):
+    waiting = [ev(0, "Started the Portal pre-login"),
+               ev(0.2, "Failed to open file x_PanPUAC_1.dat"),
+               ev(0.3, "Auth failed empty password for portal")]
+    tl = build(tmp_path, event=waiting + refresh_event(30.0, "Invalid portal") + success(60.0),
+               service=refresh_service(30.0))
+    assert [(a["outcome"], a["cycles"]) for a in logins(tl)] == [("connected", 2)]
+
+
+def test_refresh_without_service_log_is_recognised_by_the_missing_discovery(tmp_path):
+    tl = build(tmp_path, event=refresh_event(0.0) + auto_tunnel_event(5000.0))
+    assert logins(tl) == []
+    assert [(a["kind"], a["outcome"]) for a in attempts(tl)] == [("auto-reconnect", "connected")]
+
+
+def internal_login(t: float):
+    return [ev(t, "Started the Portal pre-login"),
+            ev(t + 0.4, "portal status is Connected"),
+            ev(t + 0.5, f"Portal login completed with address {PORTAL} and conect method of "
+                        "user-logon."),
+            ev(t + 1, "Network discovery started."),
+            ev(t + 7, "Discovering internal network.")]
+
+
+def test_internal_login_ends_there_and_a_later_tunnel_is_a_reconnect(tmp_path):
+    a = attempts(build(tmp_path, event=internal_login(0.0) + auto_tunnel_event(40000.0)))
+    assert [(x["kind"], x["outcome"]) for x in a] == [
+        ("login", "internal"), ("auto-reconnect", "connected")]
+    assert a[0]["duration_ms"] == 7000
+    assert "gateway_switches" not in a[0]["details"]
+
+
+def test_internal_check_followed_by_an_external_gateway_is_not_internal(tmp_path):
+    lines = internal_login(0.0) + auto_tunnel_event(10.0)
+    assert [a["outcome"] for a in logins(build(tmp_path, event=lines))] == ["connected"]
+
+
+def test_reconnect_tunnel_is_not_a_gateway_switch(tmp_path):
+    lines = success(0.0) + [ev(100, "Tunnel is down due to network change.")] \
+        + auto_tunnel_event(110.0)
+    a = attempts(build(tmp_path, event=lines))
+    assert [x["kind"] for x in a] == ["login", "auto-reconnect"]
+    assert "gateway_switches" not in a[0]["details"]
+
+
+def test_manual_gateway_change_is_still_a_switch(tmp_path):
+    lines = success(0.0) + [
+        ev(100, f"Manual Gateway login finished with address gw2.example.test and user {USER}."),
+        ev(101, "IPSec tunnel creation finished with Gateway gw2.example.test.")]
+    a = attempts(build(tmp_path, event=lines))
+    assert [x["kind"] for x in a] == ["login"]
+    assert [s["gateway"] for s in a[0]["details"]["gateway_switches"]] == ["gw2.example.test"]
+
+
+def test_reconnect_seen_by_both_logs_is_one_row(tmp_path):
+    event = success(0.0) + [ev(100, "Tunnel is down due to network change.")] \
+        + auto_tunnel_event(110.0)
+    service = [svc(110.0, "----Network Discover starts----"),
+               svc(111, "NetworkDiscoverThread: network type is external."),
+               svc(117, "--Set state to Connected")]
+    a = attempts(build(tmp_path, event=event, service=service))
+    rec = [x for x in a if x["kind"] == "auto-reconnect"]
+    assert len(rec) == 1 and rec[0]["sources"] == ["event_log", "service_log"]
+
+
+def test_slow_pre_login_is_still_one_attempt(tmp_path):
+    # the portal request starts 6 s before the pre-login line both logs share
+    service = [svc(0, "----Portal Processing starts----"),
+               svc(6, "----Portal Pre-login starts----"),
+               svc(6.3, f"Portal {PORTAL}, user {USER}, logonDomain "),
+               svc(7, "portal status is Connected"),
+               svc(8, "----Network Discover starts----"),
+               svc(9, "NetworkDiscoverThread: network type is internal."),
+               svc(9.1, "NetworkDiscoverThread: PortalStatus is 1, HasLoggedOnGateway is 1"),
+               svc(9.14, "----Network Discover starts----"),
+               svc(9.4, "NetworkDiscoverThread: network type is internal."),
+               svc(9.5, "NetworkDiscoverThread: PortalStatus is 1, HasLoggedOnGateway is 1")]
+    event = [ev(6, "Started the Portal pre-login"), ev(7, "portal status is Connected"),
+             ev(8, "Network discovery started."), ev(9, "Discovering internal network.")]
+    a = attempts(build(tmp_path, event=event, service=service))
+    assert [(x["kind"], x["outcome"]) for x in a] == [("login", "internal")]
+    assert a[0]["sources"] == ["event_log", "service_log"]
+    assert a[0]["start"].endswith("09:00:00.000")
+
+
+def discovery(t: float, gap: float = 1.0):
+    return [svc(t, "----Network Discover starts----"),
+            svc(t + gap, "NetworkDiscoverThread: network type is external."),
+            svc(t + gap + 0.1, "NetworkDiscoverThread: failed to discover external network.")]
+
+
+def test_reconnect_is_not_dated_back_into_the_previous_one(tmp_path):
+    route = "NetworkConnectionMonitorThread: route change detected. Wait for 3 seconds."
+    a = svc_attempts(tmp_path, [svc(0, route)] + discovery(5, 2) + discovery(15))
+    assert len(a) == 2
+    assert a[1]["start"] >= a[0]["end"]
+
+
+def test_reconnect_silent_for_hours_does_not_absorb_the_next_one(tmp_path):
+    a = svc_attempts(tmp_path, [svc(0, "----Network Discover starts----")] + discovery(50000))
+    assert [x["outcome"] for x in a] == ["abandoned", "failed"]
+
+
+def test_internal_network_without_gateways_is_an_internal_outcome(tmp_path):
+    a = svc_attempts(tmp_path, [svc(0, "----Network Discover starts----"),
+                                svc(5, "NetworkDiscoverThread: network type is internal."),
+                                svc(5, "Gateway count is 0 for internal network.")])
+    assert [x["outcome"] for x in a] == ["internal"]
+
+
+def test_unrelated_errors_hours_later_do_not_stretch_an_attempt(tmp_path):
+    a = svc_attempts(tmp_path, [svc(0, "----Network Discover starts----"),
+                                svc(50000, "unrelated component failed", level="Error")])
+    assert a[0]["end"].startswith("2026") and a[0]["duration_ms"] < 1000
+
+
+# ---------------------------------------------------------------------------- history rules
+def failed_fetch(t: float):
+    """A refresh with a saved cookie: no pre-login answer, no configuration."""
+    return [ev(t, "Started the Portal pre-login"), ev(t, "Portal Login starts"),
+            ev(t + 0.2, "Logging into portal"),
+            ev(t + 1, "Auth failed empty password for portal"),
+            ev(t + 1, f"Unable to fetch the latest Portal configuration from address {PORTAL}.")]
+
+
+def test_failed_configuration_fetch_is_not_a_login(tmp_path):
+    lines = success(0.0) + failed_fetch(86400.0) \
+        + [ev(90000, "Tunnel is down due to network change.")] + auto_tunnel_event(120000.0)
+    tl = build(tmp_path, event=lines)
+    assert [(a["kind"], a["outcome"]) for a in attempts(tl)] == [
+        ("login", "connected"), ("auto-reconnect", "connected")]
+    notes = " ".join(tl.to_dict()["coverage"]["limitations"])
+    assert "refreshes in the event log: 1" in notes and "(1 without" in notes
+
+
+def no_portal(t: float):
+    return [ev(t, "Network discovery started."), ev(t + 3, "SSO starts."),
+            ev(t + 3.1, "Started the Portal pre-login"),
+            ev(t + 3.2, "portal status is Invalid portal."),
+            ev(t + 12, "Network discovery started."), ev(t + 12.1, "Discovering external network."),
+            ev(t + 20, f"Auto Gateway login finished with address {GW} and user {USER}."),
+            ev(t + 25, f"IPSec tunnel creation finished with Gateway {GW}.")]
+
+
+def test_tunnel_after_an_invalid_portal_is_one_connected_login(tmp_path):
+    a = attempts(build(tmp_path, event=no_portal(0.0)))
+    assert [(x["kind"], x["outcome"]) for x in a] == [("login", "connected")]
+    assert "Invalid portal" in a[0]["details"]["portal_error"]
+    assert "connected_without_portal" in a[0]["details"]
+
+
+def test_invalid_portal_without_a_tunnel_stays_failed(tmp_path):
+    a = attempts(build(tmp_path, event=no_portal(0.0)[:4] + auto_tunnel_event(5000.0)))
+    assert [(x["kind"], x["outcome"]) for x in a] == [
+        ("login", "failed"), ("auto-reconnect", "connected")]
+
+
+def test_invalid_portal_then_tunnel_in_the_service_log(tmp_path):
+    a = svc_attempts(tmp_path, [
+        svc(0, "----Portal Processing starts----"),
+        svc(0.1, "----Portal Pre-login starts----"),
+        svc(0.2, "portal status is Invalid portal."),
+        svc(9, "--Set state to Discovering network..."),
+        svc(9.1, "NetworkDiscoverThread: network type is external."),
+        svc(23, f"tunnel to {GW} connected"),
+        svc(27, "--Set state to Connected")])
+    assert [(x["kind"], x["outcome"]) for x in a] == [("login", "connected")]
+    assert "connected_without_portal" in a[0]["details"]
+
+
+def test_tunnel_line_written_late_by_the_event_log_is_the_same_reconnect(tmp_path):
+    event = success(0.0) + [ev(100, "Tunnel is down due to network change."),
+                            ev(110, "Network discovery started."),
+                            ev(150, f"IPSec tunnel creation finished with Gateway {GW}.")]
+    service = [svc(100, "----Network Discover starts----"),
+               svc(111, "NetworkDiscoverThread: network type is external."),
+               svc(120, "--Set state to Connected")]
+    rec = [x for x in attempts(build(tmp_path, event=event, service=service))
+           if x["kind"] == "auto-reconnect"]
+    assert len(rec) == 1 and rec[0]["sources"] == ["event_log", "service_log"]
+
+
+def test_gateway_connection_without_a_discovery_line_still_has_a_row(tmp_path):
+    lines = failed_fetch(0.0) + [
+        ev(900, f"Gateway pre-Login Starts to {GW}"),
+        ev(901, f"Auto Gateway login finished with address {GW} and user {USER}."),
+        ev(905, f"IPSec tunnel creation finished with Gateway {GW}.")]
+    a = attempts(build(tmp_path, event=lines))
+    assert [(x["kind"], x["outcome"], x["duration_ms"]) for x in a] == [
+        ("auto-reconnect", "connected", 5000)]
+
+
+def test_manual_gateway_change_after_a_reconnect_is_a_switch(tmp_path):
+    lines = auto_tunnel_event(0.0) + [
+        ev(100, f"Manual Gateway login finished with address gw2.example.test and user {USER}."),
+        ev(101, "IPSec tunnel creation finished with Gateway gw2.example.test.")]
+    a = attempts(build(tmp_path, event=lines))
+    assert len(a) == 1 and len(a[0]["details"]["gateway_switches"]) == 1
+
+
+def test_service_section_markers_are_flagged_in_the_steps(tmp_path):
+    a = svc_attempts(tmp_path, [
+        svc(0, "----Portal Processing starts----"),
+        svc(1, "----Portal Pre-login starts----"),
+        svc(2, "----- CheckHip: total bytes read: 10"),
+        svc(3, "----Network Discover starts----"),
+        svc(4, "----Brand New Phase starts----"),
+        svc(9, "--Set state to Connected")])
+    assert [s["section"] for s in a[0]["steps"] if "section" in s] == [
+        "Portal Processing", "Portal Pre-login", "Network Discover", "Brand New Phase"]

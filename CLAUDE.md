@@ -5,10 +5,14 @@ Context for Claude Code sessions in this repository.
 ## Purpose
 
 `panos-toolbox` is a set of scripts and tools for Palo Alto Networks PAN-OS firewalls,
-Panorama and Strata Cloud Manager (SCM). It is written and maintained by Alberto, a
-senior network security engineer. Code, docs and GUI text are in **English**, even
-though conversations with Alberto are often in Italian. Reply to him in the language he
-uses; write everything in the repository in English.
+Panorama and Strata Cloud Manager (SCM). It is written and maintained by Alberto Bernardi and
+Manuel Vettorello. Code, docs and GUI text are in **English**, even though conversations are
+often in Italian. Reply to the user in the language they use; write everything in the
+repository in English.
+
+Two maintainers work with independent Claude sessions: follow
+`.claude/rules/collaboration.md` and `.claude/rules/memory.md`, and start from
+`claude/STATUS.md`.
 
 ## Layout
 
@@ -96,7 +100,8 @@ Docs: `docs/runtime/plan.md` (decisions, steps), `docs/runtime/command-notes.md`
   A foreign sample (another client read the baseline) is handled by `--foreign-samples`
   (`auto|exclude|include|rescale`, see `docs/runtime/analyzer.md`); `auto` never leaves the charts empty.
 - Optional `--dump-sessions`: `Capture.dump_sessions` pages `show session all start-at N` once at the end
-  (allow-list rule in `commands.py`, `parse_sessions_all.py`, `analysis._sessions_dump`, Session dump panel
+  (allow-list rule in `commands.py`, `session_pager.py` for the page order and the parallel
+  sessions of `--sessions-workers`, `parse_sessions_all.py`, `analysis._sessions_dump`, Session dump panel
   in the Sessions tab).
 - Special backlog tags (id >= 2^31, "NOT valid session id") are never queried with `show session id`.
 - The XML API transport is a future item (see the plan).
@@ -128,10 +133,10 @@ Lint:
 ruff check
 ```
 
-The existing code has 7 ruff findings that are not regressions: 5 in
-`src/panos_toolbox/tsf/analyzer.py`, 1 in `src/panos_toolbox/cli.py` (unused `argparse`
-import) and 1 in `scripts/tsf_analyzer.py`. Do not fix them as part of unrelated work,
-and keep new code free of findings.
+Ruff is pinned in `pyproject.toml` so that every session gets the same result; change the
+version only in a dedicated pull request. With ruff 0.16.9 the existing code has 24 findings
+that are not regressions. Do not fix them as part of unrelated work, and keep new code free
+of findings.
 
 Run the CLI: `panos-toolbox` (no arguments lists the tools), or `python -m panos_toolbox.<area>.<tool>`.
 
@@ -166,13 +171,9 @@ with `@register`. No other registration is needed. Then add tests with a fake se
 
 ## Git workflow
 
-- The default working branch is `develop`. Create feature branches as `feature/<name>`
-  from `develop`, and commit there.
-- Commits on `develop` and on `feature/<name>` branches need no confirmation: commit when a piece
-  of work is done and tested, and merge finished feature branches into `develop` (`--no-ff`).
-- Pushing is done when Alberto asks for it.
-- Anything that touches `main` needs Alberto's explicit say: merge `develop` into `main` **only when
-  he says so**, never commit directly to `main`, never push to `main`.
-- Local work dir and the linked git account are both available: if the main working tree is dirty
-  (CRLF noise from OneDrive/Windows, uncommitted changes of Alberto), use a `git worktree` inside the
-  repo (`.worktrees/`, listed in `.git/info/exclude`) and never discard his changes.
+- `develop` is the integration branch, `main` the released one. Both change only through pull
+  requests; details in `.claude/rules/collaboration.md`.
+- Work on `feature/<github-login>/<name>`; commit and push your own branch at each checkpoint.
+- `develop` -> `main` **only on Alberto's explicit say**.
+- If the main working tree is dirty (CRLF noise from OneDrive/Windows, uncommitted changes of
+  the user), use a `git worktree` inside the repo (`.worktrees/`) and never discard changes.

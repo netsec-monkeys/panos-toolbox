@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/branding/netsec-monkeys-logo.png" alt="netsec-monkeys logo" width="220">
+</p>
+
 # panos-toolbox
 
 Scripts to manage Palo Alto Networks firewalls (PAN-OS / Panorama) and
@@ -13,17 +17,105 @@ Strata Cloud Manager (SCM), exposed through one CLI: `panos-toolbox <area> <tool
 
 ## Quick start (no install)
 
-The TSF analyzer is standard-library only (Python 3.9+) and runs straight from a checkout:
+The three scripts in `scripts/` run straight from a checkout with Python 3.9+; run them from the
+repository root. Only the live capture needs a third-party package.
+
+| Script | Input | Needs | Default output |
+|--------|-------|-------|----------------|
+| [`tsf_analyzer.py`](#tsf-analyzer) | Tech Support File | standard library | `./output/` |
+| [`gp_analyzer.py`](#globalprotect-log-analyzer) | GlobalProtect client log bundle | standard library | next to each input |
+| [`runtime_analyzer.py`](#runtime-analyzer) | live firewall (SSH) or capture folder | `paramiko` (capture only) | `./runtime_<host>_<UTC>/` and its report |
 
 ```bash
-python scripts/tsf_analyzer.py tsf1.tgz --open     # report in ./output/, opened in the browser
+git clone https://github.com/netsec-monkeys/panos-toolbox
+cd panos-toolbox
 ```
+
+Every report is one offline HTML file; `--open` opens it in the default browser and `-h` lists all
+the options of a script. Reports show data from the input in clear text (such as host names,
+addresses or user names): check them before sharing.
+
+### TSF analyzer
+
+```bash
+python scripts/tsf_analyzer.py tsf1.tgz --open                    # one TSF, report in ./output/
+python scripts/tsf_analyzer.py before.tgz after.tgz -o reports    # one report each + reports/index.html
+python scripts/tsf_analyzer.py path/to/extracted_tsf/             # an already extracted TSF
+python scripts/tsf_analyzer.py cli_output.txt                     # saved POW or interface counter output
+```
+
+- **Input:** `.tgz` / `.tar.gz` TSFs, extracted TSF directories (with `var/log/pan` inside), a
+  single `dp-monitor.*` file, or a text file with the output of
+  `debug dataplane pow performance` or of the interface counter commands (see
+  [Interface Errors tab](#interface-errors-tab)).
+- **Output:** `<name>_throughput.html` when `dp-monitor` samples are found; otherwise the suffix
+  tells what was found (`_pow`, `_interfaces`, `_dphealth`, `_mp`, `_sys`, or `_tsf` for several
+  kinds). With more than one input, `index.html` summarizes them.
+- **Views:** the report opens on Dataplane Analysis, Management plane and System health; tick
+  **Advanced** for POW performance, Interface Errors and Source coverage. A tab appears only when
+  the input holds its data.
+- **Tuning:** finding thresholds use the `--pow-*`, `--if-*`, `--dp-*`, `--mp-*` and `--sys-*`
+  options, for example `--dp-session-util-warn 80`.
+
+### GlobalProtect log analyzer
+
+In the GlobalProtect app use **Collect Logs**, then pass the resulting zip (or the folder it
+extracts to):
+
+```bash
+python scripts/gp_analyzer.py GlobalProtectLogs.zip --open        # report next to the zip
+python scripts/gp_analyzer.py first.zip second.zip -o reports     # one report per bundle
+python scripts/gp_analyzer.py GlobalProtectLogs.zip --gp-recent-days 14
+```
+
+- **Input:** Windows bundles only.
+- **Output:** `<bundle name>_gp.html` next to each input, or in the `-o` directory.
+- **Report:** summary, client configuration, connection timeline, findings and source coverage.
+- **Tuning:** `--chain-gap S` and the `--gp-*` thresholds; `--debug` shows the full traceback of an
+  unexpected error.
+
+Details: [docs/gp/analyzer.md](docs/gp/analyzer.md).
+
+### Runtime analyzer
+
+The capture samples a firewall over SSH, then builds the report by itself. It needs `paramiko`:
+
+```bash
+python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+pip install paramiko
+```
+
+```bash
+python scripts/runtime_analyzer.py --host FW --user USER --open             # 120 s (default)
+python scripts/runtime_analyzer.py --host FW --user USER --duration 600     # 10 minutes
+python scripts/runtime_analyzer.py --host FW --user USER --duration 0       # until Ctrl+C
+python scripts/runtime_analyzer.py --host FW --user USER --key-file path/to/key --interval 60 --outdir captures
+```
+
+- **Before you start:** the capture turns `session inflight_monitoring` on and always leaves it
+  **off** at the end, even if it was on before. Use `--no-inflight-monitoring` to leave it
+  untouched.
+- **Login:** the password (or key passphrase) is asked at the prompt, never taken on the command
+  line. An SSH host key missing from your `known_hosts` is rejected; after checking that you are
+  reaching the right device, `--accept-new-hostkey` accepts it for that run.
+- **Stop:** Ctrl+C ends the capture cleanly and the report is still built.
+- **Output:** the raw outputs go to `runtime_<host>_<UTC>/` in the current folder (or in
+  `--outdir`), and `runtime_<host>_<UTC>_runtime.html` is written next to that folder.
+
+To build the report again from an existing capture (standard library only, no `paramiko`):
+
+```bash
+python scripts/runtime_analyzer.py report runtime_FW_20260101T000000Z --open
+python scripts/runtime_analyzer.py report runtime_FW_20260101T000000Z -o reports --threshold session_util_warn=80
+```
+
+Details: [docs/runtime/analyzer.md](docs/runtime/analyzer.md).
 
 ## Install
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e '.[all,dev]'      # or only '.[console]' / '.[firewall]' / '.[scm]'
+pip install -e '.[all,dev]'      # or only '.[console]' / '.[firewall]' / '.[runtime]' / '.[scm]'
 cp .env.example .env             # then fill in credentials
 ```
 
@@ -36,8 +128,7 @@ To use `panos-toolbox` from anywhere without managing a venv, install it with
 | Command | Description |
 |---------|-------------|
 | `panos-toolbox firewall console [--profiles-file FILE]` | Desktop GUI (Windows/macOS/Linux, needs `.[console]`): log in to Panorama with username/password, list the managed firewalls (filter by any column) and run actions on the selection, all proxied through Panorama. First action: Reboot. Saved connection profiles never contain passwords. See [docs/console/](docs/console/) |
-| `panos-toolbox tsf analyze <tsf.tgz ...> [-o DIR] [--open] [--pow-*] [--if-*]` | Interactive HTML report (throughput, pps, cps, sessions, CPU by group) from a TSF's `dp-monitor.*` files, plus a POW performance tab from `debug dataplane pow performance` output in `tmp/cli/*.txt` (workgroups, functions, histograms, per-core view, heuristic anomaly flags); an Interface Errors tab from `show counter interface all` / `show interface ...` output (per-interface physical, hardware and flow drop counters, link state, flags, cross-check with the global counters); every tab and panel has its own collapsible help and counter names show a glossary tooltip; output goes to `./output/` by default |
-
+| `panos-toolbox tsf analyze <tsf.tgz ...> [-o DIR] [--open] [--pow-*] [--if-*] [--dp-*] [--mp-*] [--sys-*]` | Interactive HTML report (throughput, pps, cps, sessions, CPU by group) from a TSF's `dp-monitor.*` files, plus a POW performance tab from `debug dataplane pow performance` output in `tmp/cli/*.txt` (workgroups, functions, histograms, per-core view, heuristic anomaly flags); an Interface Errors tab from `show counter interface all` / `show interface ...` output (per-interface physical, hardware and flow drop counters, link state, flags, cross-check with the global counters); Management plane and System health tabs from the `mp-monitor.*` files, CLI dump and logs; every tab and panel has its own collapsible help and counter names show a glossary tooltip; output goes to `./output/` by default |
 | `panos-toolbox gp analyze <GlobalProtectLogs.zip ...> [-o DIR] [--open] [--chain-gap S] [--gp-*] [--debug]` | Interactive HTML report from the "Collect Logs" bundle of a GlobalProtect Windows client: client configuration with a freshness badge per source, connection attempt timeline (logins and auto-restores, outcomes, error texts, phase steps where detailed logs exist, retry storms), automatic findings and source coverage; every tab has its own collapsible help. The report contains user and host names in clear text. See [docs/gp/analyzer.md](docs/gp/analyzer.md) |
 | `panos-toolbox runtime capture --host H --user U [--interval S] [--duration S] [--key-file F]` | Samples a firewall over SSH: every X s the POW performance, global counter delta, session info, resource monitor and management load; every X/6 s ingress-backlogs, packet-buffer-protection and its latency, with `show session id` for each real offender. Inflight monitoring is switched on for the capture and always left OFF. The password is asked at the prompt. Needs `.[runtime]`. See [docs/runtime/analyzer.md](docs/runtime/analyzer.md) |
 | `panos-toolbox runtime report <capture folder ...> [-o DIR] [--open] [--threshold KEY=VALUE]` | One offline HTML report from a capture folder: POW per interval, counters, ingress backlogs, packet buffer, sessions, resource monitor, findings. Standard library only. The report contains firewall counters and session details in clear text |
@@ -126,16 +217,17 @@ data are written as `<name>_interfaces.html`; with POW data too, as `<name>_tsf.
 
 ## HTML reports
 
-Every report is one offline HTML file. Its header shows the organization logo, the credits and a
-**System / Light / Dark** theme switch; System (the default) follows the operating system, and the
-choice is remembered by the browser. Printing always uses the light theme.
+Every report is one offline HTML file. At the top it has a **System / Light / Dark** theme switch;
+System (the default) follows the operating system, and the choice is remembered by the browser.
+Below it, the credits box with the organization logo stays visible while scrolling, see-through
+until pointed at. Printing always uses the light theme.
 
 ## Layout
 
 ```
 src/panos_toolbox/
   cli.py          single entry point and tool registry
-  common/         config (env/.env credentials), logging
+  common/         config (env/.env credentials), logging, per-user paths, report credits, themes, charts and logo
   firewall/       PAN-OS tools + client.py
     console/      Panorama desktop GUI (core/ logic, actions/ plugins, gui/ Qt)
   scm/            SCM tools + client.py
@@ -152,6 +244,8 @@ CLAUDE.md         context file for Claude Code sessions
 See [docs/adding-a-tool.md](docs/adding-a-tool.md) to add a script.
 
 ## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the shared workflow.
 
 ```bash
 pytest

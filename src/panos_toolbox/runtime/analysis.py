@@ -12,8 +12,14 @@
                the delta baseline (``foreign``) depends on ``mode``: exclude, include, rescale or
                auto (see :func:`_delta`)
 ``pow``        per-interval figures from differences of the ``ac-*`` columns: ``intervals``,
-               ``groups`` and ``funcs`` (``avg_us``, ``count``, ``max_us`` series), plus the
-               evaluation banner of the last sample
+               ``groups`` (``avg_us``, ``count``, ``max_us`` series plus ``info``), ``funcs`` (one
+               row per function) and ``top_funcs`` (rows shown first). A row (``info`` for a group)
+               holds the capture figures (``total_us``, ``max_avg``, ``mean_avg``, ``calls``,
+               ``max_us``; None without an interval) and, from the last sample, the accumulated
+               ``ac_*`` columns since the DP restart, ``ac_share``, ``category`` and the ``flags`` of
+               the shared evaluation (``tsf/pow_perf.py``). ``hist``: ``t`` and ``rows`` (histograms of the
+               last ``pow performance all`` sample, with p50/p99 and flags; empty without
+               ``--pow-all``). ``banner``: evaluation of the last sample
 ``backlog``    ``available``, ``series`` (atomic/total per slot and DP), ``special_tags``,
                ``offenders`` (with the ``show session id`` output)
 ``pbp``        ``available``, congestion ``series``, ``latency`` series, last table ``entries``
@@ -239,14 +245,71 @@ def _pow_rows(sample):
         return None
 
 
-def _pow(samples, th):
+def _pow_interval_summary(ser, total_us):
+    """Capture-wide figures of one row from its per-interval series (None without series)."""
+    if ser is None:
+        return {"total_us": 0, "max_avg": None, "mean_avg": None, "calls": 0, "max_us": 0}
+    avg = [v for v in ser["avg_us"] if v is not None]
+    return {"total_us": total_us,
+            "max_avg": max(avg) if avg else None,
+            "mean_avg": round(sum(avg) / len(avg), 2) if avg else None,
+            "calls": sum(v for v in ser["count"] if v is not None),
+            "max_us": max((v for v in ser["max_us"] if v is not None), default=0)}
+
+
+_NO_INTERVAL = {"total_us": None, "max_avg": None, "mean_avg": None, "calls": None, "max_us": None}
+
+
+def _pow_static(row):
+    """Figures of the last sample that do not need an interval: the accumulated ``ac-*``
+    columns (since the DP restart), the category and the flags of the shared evaluation."""
+    return {"category": row.get("category"), "description": row.get("description") or "",
+            "ac_total_us": row.get("ac_total_us"), "ac_avg_us": row.get("ac_avg_us"),
+            "ac_count": row.get("ac_count"), "ac_max_us": row.get("ac_max_us"),
+            "ac_share": row.get("ac_share"),
+            "flags": [{"code": f["code"], "level": f["level"], "text": str(f["text"])[:200]}
+                      for f in row.get("flags", [])]}
+
+
+def _pow_hist(samples):
+    """Histograms of the last ``pow performance all`` sample, evaluated by the shared rules, and
+    the banner items they raise (same wording as the tech support file report)."""
+    for s in reversed(samples):
+        try:
+            p = pow_perf.parse_pow(["> " + C.POW_ALL] + s.text.split("\n"))
+            hist = pow_perf.evaluate(p)["global"]["hist"] if p and p["global"]["hist"] else None
+        except Exception:  # noqa: BLE001 - a broken sample must not stop the report
+            hist = None
+        if hist:
+            rows = [{k: h[k] for k in ("name", "kind", "count", "p50_us", "p99_us", "max_bin_us",
+                                       "bins")}
+                    | {"flags": [{"code": f["code"], "level": f["level"],
+                                  "text": str(f["text"])[:200]} for f in h["flags"]]}
+                    for h in hist]
+            banner = []
+            tails = sum(1 for h in rows if any(f["code"] == "TAIL" for f in h["flags"]))
+            if tails:
+                banner.append({"level": "warn", "text": f"{tails} histogram(s) with a rare long tail"})
+            slow = [h["name"] for h in rows if any(f["code"] == "HIST_SLOW" for f in h["flags"])]
+            if slow:
+                banner.append({"level": "warn", "text": "Histogram time spent in slow bins (HIST_SLOW): "
+                               + ", ".join(slow[:10]) + (f" (+{len(slow) - 10} more)" if len(slow) > 10 else "")})
+            return {"t": s.t, "rows": rows}, banner
+    return {"t": None, "rows": []}, []
+
+
+def _pow(samples, th, all_samples=()):
     parsed = [(s, _pow_rows(s)) for s in samples]
     parsed = [(s, p) for s, p in parsed if p and pow_perf.has_data(p)]
-    out = {"intervals": [], "groups": {}, "funcs": {}, "banner": []}
+    out = {"intervals": [], "groups": {}, "funcs": {}, "banner": [],
+           "top_funcs": max(0, int(th["top_pow_funcs"])), "hist": {"t": None, "rows": []}}
+    out["hist"], hist_banner = _pow_hist(all_samples)
     if not parsed:
+        out["banner"] = hist_banner
         return out
     prev = None
-    totals_f = {}
+    ser_all = {"groups": {}, "funcs": {}}
+    totals = {"groups": {}, "funcs": {}}
     for s, p in parsed:
         view = p["global"]
         groups = {r["name"]: r for r in view["groups"]}
@@ -255,7 +318,7 @@ def _pow(samples, th):
             out["intervals"].append(s.t)
             idx = len(out["intervals"]) - 1
             for kind, cur, old in (("groups", groups, prev[0]), ("funcs", funcs, prev[1])):
-                dest = out[kind]
+                dest = ser_all[kind]
                 for name, row in cur.items():
                     o = old.get(name)
                     d = {"avg_us": None, "count": 0, "max_us": row.get("max_us")}
@@ -265,8 +328,7 @@ def _pow(samples, th):
                         if dc > 0 and dt_ >= 0:
                             d = {"avg_us": round(dt_ / dc, 2), "count": dc,
                                  "max_us": row.get("max_us")}
-                            if kind == "funcs":
-                                totals_f[name] = totals_f.get(name, 0) + dt_
+                            totals[kind][name] = totals[kind].get(name, 0) + dt_
                     ser = dest.setdefault(name, {"avg_us": [], "count": [], "max_us": []})
                     while len(ser["avg_us"]) < idx:  # pad late-appearing rows
                         for k in ser:
@@ -275,12 +337,30 @@ def _pow(samples, th):
                     ser["count"].append(d["count"])
                     ser["max_us"].append(d["max_us"])
         prev = (groups, funcs)
-    keep = sorted(totals_f, key=lambda n: -totals_f[n])[: th["top_pow_funcs"]]
-    out["funcs"] = {n: out["funcs"][n] for n in keep if n in out["funcs"]}
+    has_iv = bool(out["intervals"])
     try:
-        out["banner"] = pow_perf.evaluate(parsed[-1][1]).get("banner", [])
+        ev = pow_perf.evaluate(parsed[-1][1])
+        out["banner"] = ev.get("banner", [])
+        last = {"groups": {r["name"]: r for r in ev["global"]["groups"]},
+                "funcs": {r["name"]: r for r in ev["global"]["funcs"]}}
     except Exception:  # noqa: BLE001
-        out["banner"] = []
+        out["banner"], last = [], {"groups": {}, "funcs": {}}
+    out["banner"] = list(out["banner"]) + hist_banner
+    for kind in ("groups", "funcs"):
+        names = set(totals[kind]) | {n for n, r in last[kind].items() if (r.get("ac_count") or 0) > 0}
+        rows = {}
+        for n in names:
+            ser = ser_all[kind].get(n)
+            row = _pow_interval_summary(ser, totals[kind].get(n, 0)) if has_iv else dict(_NO_INTERVAL)
+            row.update(_pow_static(last[kind].get(n, {})))
+            rows[n] = (row, ser)
+        order = sorted(rows, key=lambda n: (-(rows[n][0]["total_us"] or 0),
+                                            -(rows[n][0]["ac_total_us"] or 0), n))
+        if kind == "funcs":  # the page does not plot functions: summaries only
+            out["funcs"] = {n: rows[n][0] for n in order}
+        else:  # the group chart needs the series; the table reads "info"
+            out["groups"] = {n: dict(rows[n][1] or {"avg_us": [], "count": [], "max_us": []},
+                                     info=rows[n][0]) for n in order}
     return out
 
 
@@ -595,11 +675,13 @@ def _sessions_dump(samples, manifest, th):
     total = len(seen)
     return {
         "available": True, "requested": True,
-        "t": samples[0].t, "t_end": samples[-1].t,
+        "t": min(s.t for s in samples), "t_end": max(s.t for s in samples),
         "pages": len(samples), "failed_pages": failed, "sessions": total,
         "duplicates": dup, "nat": nat,
         "truncated": bool(info.get("truncated")), "reason": info.get("reason", ""),
         "dump_s": round(sum(s.dur for s in samples), 3),
+        "elapsed_s": info.get("elapsed_s"), "workers": info.get("workers_used", 1),
+        "retries": info.get("retries", 0), "backoffs": info.get("backoffs", 0),
         "top": {k: _top(c, n) for k, c in cnt.items()},
         "distinct": {k: len(c) for k, c in cnt.items()},
     }
@@ -843,7 +925,7 @@ def analyze(folder, thresholds=None, foreign_mode="auto") -> dict:
         "session": {"series": _session_series(reader.samples("session_info"))},
         "load": _load_series(reader.samples("mgmt_load")),
         "delta": _delta(reader.samples("delta"), th, foreign_mode),
-        "pow": _pow(reader.samples("pow"), th),
+        "pow": _pow(reader.samples("pow"), th, reader.samples("pow_all")),
         "backlog": _backlog(reader.samples("ingress_backlogs"),
                             reader.samples("session_id"), manifest),
         "pbp": _pbp(reader.samples("pbp"), reader.samples("pbp_latency"), manifest, th),
