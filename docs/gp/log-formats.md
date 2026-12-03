@@ -488,6 +488,13 @@ Two kinds of attempt exist; a parser must model both.
 **Refreshes, internal network and reconnects** (event log). A portal configuration refresh is
 written with the same lines as a portal cycle; only PanGPS marks it (`----Portal refresh
 configuration starts----`, followed within about 0.1 s by its pre-login in the sample, 22 of 22).
+A refresh that fails with a saved cookie is
+`Started the Portal pre-login`, `Portal Login starts` (no pre-login answer), `Auth failed empty
+password for portal`, `Unable to fetch the latest Portal configuration`; it recurs about every 24 h
+and matched a PanGPS refresh marker in 9 of 9 cases in the sample. `portal status is Invalid
+portal.` followed within seconds by a new discovery and a tunnel is a connection made with the
+cached configuration (INFERENCE, 3 cases in the sample). The tunnel line of this log can be written
+up to about 40 s after PanGPS shows the tunnel up.
 A refresh has no network discovery after it. A cycle whose discovery ends with `Discovering internal
 network.` and has no gateway or tunnel line after it is finished there (INTERNAL). A tunnel built
 later after `Network discovery started.` without a portal cycle is an automatic reconnect, not a

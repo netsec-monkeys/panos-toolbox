@@ -93,10 +93,16 @@ Implemented in `gp/timeline.py` (the module docstring is the authority).
 - **Portal refreshes in the event log**: the event log writes a refresh with the same lines as a
   login. A cycle whose pre-login is within 1 s of a service-log refresh is not listed. Where the
   service log does not reach, a successful portal cycle with no network discovery or gateway line
-  after it is taken as a refresh. The number of skipped refreshes is shown under Source coverage.
-- **Reconnects in the event log**: a tunnel built after a new network discovery, with no portal
-  cycle, is an `auto-reconnect` attempt, merged with the service-log row when both show it. It is a
-  manual gateway switch only after a `Manual Gateway login` or when no discovery came before it.
+  after it is taken as a refresh, and so is a cycle with `Portal Login starts`, no pre-login answer
+  and `Unable to fetch the latest Portal configuration` (the daily refresh that fails). The number
+  of skipped refreshes is shown under Source coverage.
+- **Invalid portal, then a tunnel**: when the portal answers `Invalid portal` and a tunnel comes
+  up within the settle time after a new discovery, it is one `connected` login with
+  `details.connected_without_portal` (cached configuration, inferred).
+- **Reconnects in the event log**: a tunnel built after a network discovery or gateway
+  connection, with no portal cycle, is an `auto-reconnect` attempt, merged with the service-log row
+  when both show it. It is a manual gateway switch only after a `Manual Gateway login` or when no
+  discovery came before it.
 - **Chaining**: a cycle is chained to the previous one only if the previous ended without an
   outcome (credential or SAML prompt, retry), in the same process and for the same portal, never
   between a pre-logon cycle and a user cycle, and within the logged SAML timeout or, without one,
@@ -204,8 +210,8 @@ people who may see that data.
   portal cycles are far apart (beyond the SAML timeout or the chain gap) is split in two.
 - The trigger of an attempt is `unknown` outside the detailed-log window: from the event log
   alone a manual click and an automatic retry look the same.
-- Where only the event log covers a period, a **failed** portal refresh looks like a failed login
-  and is listed as one; the recognition of successful refreshes there is a heuristic.
+- Where only the event log covers a period, the recognition of refreshes is a heuristic: a failed
+  refresh of a form other than `Unable to fetch ...` is listed as a failed login.
 - A burst of failed logins (for example just after an unlock) is listed as separate attempts.
 - Phase steps exist only inside the window covered by the service and agent logs (a few days);
   older attempts have an outcome but no steps.
