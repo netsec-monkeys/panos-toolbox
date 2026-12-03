@@ -6,8 +6,9 @@ Running tasks: open pull requests and their `claude/work/` notes.
 
 ## Now
 
-- `develop` is ahead of `main`, not released yet (921 tests passed on 2026-12-03).
-- Latest: faster runtime session dump (cheaper SSH reading, `--sessions-workers` 1-5, default
+- `develop` is ahead of `main`, not released yet (930 tests passed, 4 skipped, on 2026-12-03).
+- Latest: gp-analyzer attempt grouping fixed (portal refreshes are not logins; internal-network
+  and reconnect handling) and PanGPS section headings in the report; faster runtime session dump (cheaper SSH reading, `--sessions-workers` 1-5, default
   pause 0.05 s); README with logo and a quick start for each of the three scripts;
   the `scripts/runtime_analyzer.py` help lists every capture and report option;
   runtime report POW tab: every function and group with the accumulated `ac-*` figures and the TSF
@@ -20,7 +21,7 @@ Running tasks: open pull requests and their `claude/work/` notes.
 | Tool | State | Next step |
 |---|---|---|
 | tsf-analyzer | in `main`, includes Dataplane Analysis | verify on real TSFs |
-| gp-analyzer | phases 1 and 2 in `main` | more bundles for flows never seen |
+| gp-analyzer | phases 1 and 2 in `main`; grouping fixes and sections in `develop` | check grouping on more bundles |
 | runtime-analyzer | in `main` (session dump, `--foreign-samples`, new report); faster dump in `develop` | verify the report on a real capture; record the lab validation |
 | Panorama console | see `docs/console/roadmap.md` | pre-reboot check, version report, optional TLS pinning |
 
@@ -40,7 +41,10 @@ action); `docs/tsf/roadmap.md` plan not saved yet.
 **gp**: never seen: SSL fallback, macOS/Linux, a complete SAML client bundle. 33 abandoned
 attempts on the first sample not re-checked; the 100% agreement on the second validation bundle
 is only partly covered by the review; real host names can appear in the report; a `--redact`
-option is possible.
+option is possible. Grouping: bursts of failed logins after unlock stay separate rows (decision
+open); auto-reconnects across sleep can exceed 30 minutes; a SAML timeout can show as cancelled,
+a wait for gateway SAML as abandoned; the "DNS servers (tunnel)" setting may disagree with the
+state at collection.
 
 **runtime**: session dump speed judged good by the maintainer, but no figures from a real
 firewall are recorded (page time, gain per worker, management plane load); `start-at` semantics

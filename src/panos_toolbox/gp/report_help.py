@@ -221,6 +221,9 @@ in the details of that session.</li>
 <li><b>Details</b> list the ordered phase steps (time, offset from the start, phase, text,
 source file) when detailed logs exist for the period, the disconnect reason and session duration
 of successful attempts, and any disagreement between the event log and the detailed logs.</li>
+<li><b>PanGPS sections</b>: every <code>----name----</code> marker of PanGPS (portal processing,
+pre-login, login, network discovery, gateway, tunnel creation) is a highlighted heading in the
+steps, with the time to the next section; the line above the table gives their order.</li>
 <li>Without detailed logs the row says which period the service and agent logs cover.</li>
 </ul>""",
     "findings": """

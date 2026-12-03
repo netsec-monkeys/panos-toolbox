@@ -144,6 +144,11 @@ tr.det>td{background:#fafbfc;padding:8px 14px 12px 40px;white-space:normal}
 .det .steps td.nw{white-space:nowrap}
 .det .steps tr.lv-error td:nth-child(4){color:#b42318;font-weight:600}
 .det .steps tr.lv-warn td:nth-child(4){color:#8a5a00}
+.det .steps tr.sect td{background:#dde8f6;border-top:2px solid #5b82b5}
+.det .steps tr.sect .sname{font-family:ui-monospace,Consolas,monospace;font-weight:700}
+.det .steps tr.sect .sdur{color:var(--mute);margin-left:10px;font-size:12px}
+.sflow{margin:6px 0 0;line-height:2}
+.schip{background:#dde8f6;border:1px solid #5b82b5;border-radius:4px;padding:1px 6px;font-size:12px;white-space:nowrap}
 .nodet{color:var(--mute);font-style:italic;margin:6px 0}
 #strip{width:100%;height:auto;display:block}
 #strip .ax{fill:var(--mute);font-size:11px}
@@ -512,12 +517,21 @@ function stepsTable(a){
   const t = E('table', {class:'steps'}, E('thead', null, E('tr', null, E('th', {text:'Time'}), E('th', {class:'r', text:'Offset'}), E('th', {text:'Phase'}), E('th', {text:'Step'}), E('th', {text:'Source'}))));
   const tb = E('tbody'); t.appendChild(tb);
   const d0 = (a.start || '').slice(0, 10);
+  const marks = a.steps.filter(s => s.section);
+  const until = s => { const n = marks[marks.indexOf(s) + 1]; const end = n ? ms(n.ts) : ms(a.end); return end - ms(s.ts); };
   for(const s of a.steps){
     const off = ms(s.ts) - a._t, txt = s.text + (s.count > 1 ? ' (x' + s.count + (s.until ? ' until ' + String(s.until).slice(11, 23) : '') + ')' : '');
     const lv = pick(s.level, ['error','warn','info','ok']) || 'info';
-    tb.appendChild(E('tr', {class:'lv-' + lv}, E('td', {class:'nw mono', text:String(s.ts || '').slice(0, 10) === d0 ? String(s.ts).slice(11, 23) : sec(s.ts)}),
-      E('td', {class:'nw r mono', text:isNaN(off) ? '' : (off < 0 ? '-' : '+') + (Math.abs(off) / 1000).toFixed(3) + ' s'}),
-      E('td', {class:'nw', text:s.phase}), E('td', {text:txt}), E('td', {class:'nw dim', text:s.source || ''})));
+    const when = E('td', {class:'nw mono', text:String(s.ts || '').slice(0, 10) === d0 ? String(s.ts).slice(11, 23) : sec(s.ts)}),
+      offset = E('td', {class:'nw r mono', text:isNaN(off) ? '' : (off < 0 ? '-' : '+') + (Math.abs(off) / 1000).toFixed(3) + ' s'}),
+      src = E('td', {class:'nw dim', text:s.source || ''});
+    if(s.section){
+      const d = until(s);
+      tb.appendChild(E('tr', {class:'sect'}, when, offset, E('td', {colspan:'2'}, E('span', {class:'sname', text:'----' + s.section + '----'}),
+        E('span', {class:'sdur', text:(s.count > 1 ? ' x' + s.count : '') + (d >= 0 ? ' lasts ' + fmtMs(d) : '')})), src));
+      continue;
+    }
+    tb.appendChild(E('tr', {class:'lv-' + lv}, when, offset, E('td', {class:'nw', text:s.phase}), E('td', {text:txt}), src));
   }
   return t;
 }
@@ -541,7 +555,12 @@ function detRow(a){
   if(sw.length) kvRow(dl, 'Manual gateway switches', sw.length + ' in this session: ' + sw.map(g => sec(g.time) + ' ' + (g.gateway || '?') + (g.protocol ? ' (' + g.protocol + ')' : '')).join('; '));
   for(const k of Object.keys(dd)){ if(k === 'gateway_switches' || k === 'cancel_evidence') continue; const v = dd[k]; kvRow(dl, k.replace(/_/g, ' '), v !== null && typeof v === 'object' ? JSON.stringify(v) : v); }
   box.appendChild(dl);
-  if(a.has_detail && a.steps && a.steps.length){ box.appendChild(E('h4', {text:'Phase steps (' + a.steps.length + ')', style:'margin:10px 0 0'})); box.appendChild(stepsTable(a)); }
+  if(a.has_detail && a.steps && a.steps.length){ box.appendChild(E('h4', {text:'Phase steps (' + a.steps.length + ')', style:'margin:10px 0 0'}));
+    const names = a.steps.filter(s => s.section).map(s => s.section);
+    if(names.length){ const flow = E('p', {class:'sflow'}, E('span', {class:'dim', text:'PanGPS sections: '}));
+      names.forEach((n, i) => { if(i) flow.appendChild(E('span', {class:'dim', text:' \u2192 '})); flow.appendChild(E('span', {class:'schip', text:n})); });
+      box.appendChild(flow); }
+    box.appendChild(stepsTable(a)); }
   else { const w = (TL.coverage || {}).detail_window;
     box.appendChild(E('p', {class:'nodet', text:'No detailed logs for this period (service/agent logs cover ' + (w ? sec(w.first) + ' - ' + sec(w.last) : 'nothing: no service or agent log in the bundle') + ').'})); }
   return E('tr', {class:'det', 'data-did':a.id}, E('td', {colspan:String(NCOL)}, box));

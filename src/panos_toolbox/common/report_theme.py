@@ -62,6 +62,7 @@ _RULES = (
     ((".hl",), "background:#6b5b12"),
     (("tr.grp td",), "background:#2e2a1c"),
     (("tr.det>td",), "background:#161d24"),
+    ((".det .steps tr.sect td", ".schip"), "background:#223449;border-color:#6d93c4"),
     (("tr.att:hover td",), "background:#22323d"),
     ((".b-historical",), "background:transparent;color:var(--mute);border-color:var(--mute)"),
     (("table.hm td.hot",), "outline-color:var(--ink)"),
