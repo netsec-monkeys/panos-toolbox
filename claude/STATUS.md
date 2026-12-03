@@ -6,7 +6,7 @@ Running tasks: open pull requests and their `claude/work/` notes.
 
 ## Now
 
-- `develop` is ahead of `main`, not released yet (930 tests passed, 4 skipped, on 2026-12-03).
+- `develop` released to `main` on 2026-12-03 (pull request #14).
 - Latest: gp-analyzer attempt grouping fixed (portal refreshes are not logins; internal-network
   and reconnect handling) and PanGPS section headings in the report; faster runtime session dump (cheaper SSH reading, `--sessions-workers` 1-5, default
   pause 0.05 s); README with logo and a quick start for each of the three scripts;
@@ -21,8 +21,8 @@ Running tasks: open pull requests and their `claude/work/` notes.
 | Tool | State | Next step |
 |---|---|---|
 | tsf-analyzer | in `main`, includes Dataplane Analysis | verify on real TSFs |
-| gp-analyzer | phases 1 and 2 in `main`; grouping fixes and sections in `develop` | check grouping on more bundles |
-| runtime-analyzer | in `main` (session dump, `--foreign-samples`, new report); faster dump in `develop` | verify the report on a real capture; record the lab validation |
+| gp-analyzer | in `main`, includes grouping fixes and sections | check grouping on more bundles |
+| runtime-analyzer | in `main` (faster session dump, `--foreign-samples`, new report) | verify the report on a real capture; record the lab validation |
 | Panorama console | see `docs/console/roadmap.md` | pre-reboot check, version report, optional TLS pinning |
 
 ## Open points
