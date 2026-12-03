@@ -87,8 +87,16 @@ Implemented in `gp/timeline.py` (the module docstring is the authority).
   portal cycle starts at `----Portal Processing starts----`; an attempt without a portal contact
   starts at `----Network Discover starts----` when no attempt is open. `----Portal refresh
   configuration starts----` is a refresh, not an attempt. Lock, unlock and wake alone never start
-  one. `SSO starts.` marks the first cycle of a new attempt. `Failed to create tunnel to gateway X.`
+  one. A new rediscovery never reaches back into the previous attempt, and a reconnect silent for
+  longer than the chain gap is closed before the next discovery. `SSO starts.` marks the first cycle of a new attempt. `Failed to create tunnel to gateway X.`
   after the state Connected is not a failure.
+- **Portal refreshes in the event log**: the event log writes a refresh with the same lines as a
+  login. A cycle whose pre-login is within 1 s of a service-log refresh is not listed. Where the
+  service log does not reach, a successful portal cycle with no network discovery or gateway line
+  after it is taken as a refresh. The number of skipped refreshes is shown under Source coverage.
+- **Reconnects in the event log**: a tunnel built after a new network discovery, with no portal
+  cycle, is an `auto-reconnect` attempt, merged with the service-log row when both show it. It is a
+  manual gateway switch only after a `Manual Gateway login` or when no discovery came before it.
 - **Chaining**: a cycle is chained to the previous one only if the previous ended without an
   outcome (credential or SAML prompt, retry), in the same process and for the same portal, never
   between a pre-logon cycle and a user cycle, and within the logged SAML timeout or, without one,
@@ -100,7 +108,8 @@ Implemented in `gp/timeline.py` (the module docstring is the authority).
 - **Outcomes**: `connected`, `internal`, `failed`, `cancelled`, `abandoned` (never completed) and
   `expired`. The log level never decides an outcome; only the markers do.
   - `internal`: the client detected the internal network and created no tunnel on purpose
-    (`network type is internal`, `gateway X does not need tunnel`). It is a success class.
+    (`network type is internal`, then `gateway X does not need tunnel` or `Gateway count is 0 for
+    internal network`). It is a success class and ends the attempt.
   - `expired`: an auto-restore that ended with `Tunnel retry done: failed retry` while the log
     says the downtime exceeded the retry grace period and no retry was attempted (`details`:
     `downtime_ms`, `modern_standby`); or a login whose SAML prompt timed out
@@ -195,6 +204,9 @@ people who may see that data.
   portal cycles are far apart (beyond the SAML timeout or the chain gap) is split in two.
 - The trigger of an attempt is `unknown` outside the detailed-log window: from the event log
   alone a manual click and an automatic retry look the same.
+- Where only the event log covers a period, a **failed** portal refresh looks like a failed login
+  and is listed as one; the recognition of successful refreshes there is a heuristic.
+- A burst of failed logins (for example just after an unlock) is listed as separate attempts.
 - Phase steps exist only inside the window covered by the service and agent logs (a few days);
   older attempts have an outcome but no steps.
 

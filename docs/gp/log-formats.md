@@ -485,6 +485,14 @@ Two kinds of attempt exist; a parser must model both.
   neither a retry line nor a grace line and keeps the literal `failed`). The service log then also has `Before ProcMonitor quit, disconnect vpn` + `Disconnect(Network change)
   called` (+ `--Set state to Disconnected`).
 
+**Refreshes, internal network and reconnects** (event log). A portal configuration refresh is
+written with the same lines as a portal cycle; only PanGPS marks it (`----Portal refresh
+configuration starts----`, followed within about 0.1 s by its pre-login in the sample, 22 of 22).
+A refresh has no network discovery after it. A cycle whose discovery ends with `Discovering internal
+network.` and has no gateway or tunnel line after it is finished there (INTERNAL). A tunnel built
+later after `Network discovery started.` without a portal cycle is an automatic reconnect, not a
+gateway switch of the earlier session.
+
 Disconnect events of an established session (`Disconnect(Network change) called`, `Disconnect() called`,
 `logout: user=...`) end the **connected period**, not an attempt.
 
@@ -500,7 +508,8 @@ matches message text only. The log has NO explicit "attempt begins" record; the 
   `Prelogin use-default-browser = yes|no`; a prompt not answered within the timeout ends with
   `msgtype = disconnect` and is `expired`.
 - Internal network: `NetworkDiscoverThread: network type is internal.` then `gateway X does not need
-  tunnel.`; the state still becomes `Connected` without a tunnel (outcome `internal`).
+  tunnel.`; the state still becomes `Connected` without a tunnel (outcome `internal`). With no
+  internal gateway defined the line is `Gateway count is 0 for internal network.` instead.
 - Errors: `portal status is Client Cert Required` / `Invalid portal`, `TSLog: Set error_stage = X, error =
   Y`, `Failed to pre-login to the portal`, `number of successfully returned gateways is 0`,
   `User canceled login to gateway X`, `msgtype = gateway-credential-cancel`. `Failed to create tunnel to

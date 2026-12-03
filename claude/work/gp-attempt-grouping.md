@@ -18,13 +18,20 @@ Fix wrong grouping found by checking a report against its bundle logs:
 `src/panos_toolbox/gp/timeline.py`, `tests/test_gp_timeline.py`, `docs/gp/`, `claude/STATUS.md`
 
 ## Done
-- Analysis.
+- Fixes 1 to 6 in `timeline.py` with synthetic tests; `docs/gp/` updated.
+- Also: `Gateway count is 0 for internal network` ends a reconnect as internal; unrelated error
+  records no longer stretch an attempt beyond the chain gap.
 
 ## Next step
-Implement the fixes with synthetic tests.
+Maintainer tests the branch on a full bundle (with `pan_gp_event.log`). Before marking the PR ready:
+merge `origin/develop`, run the tests, update `claude/STATUS.md`, delete this note.
 
 ## Decisions and open questions
 - Bursts of failed logins after unlock stay separate rows (current rule) until the maintainer decides.
+- The event-log rules were checked on synthetic data only: no real event log was available.
+- Not part of this task: the "DNS servers (tunnel)" key setting may disagree with the state at
+  collection; a SAML timeout shown as cancelled; an attempt waiting for gateway SAML shown as
+  abandoned.
 
 ## Tests
-Not run yet.
+922 passed, 4 skipped; `ruff check` on the gp files clean.
