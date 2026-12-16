@@ -12,7 +12,8 @@ Output in ``output/session_probe_<time>/`` (git-ignored):
   ``summary.txt``  tag names, counts, timings and rates only: safe to share
   ``raw/``         the XML answers, with real addresses and users: keep it local
 
-To check the rates, run a transfer of known speed (iperf3 -b 100M -t 300) through the firewall
+Without a test transfer, compare the sum of the rates with the firewall throughput (printed).
+Optionally, to check one rate exactly, run a transfer of known speed (iperf3 -b 100M -t 300) through the firewall
 and pass its source address with --flow-src.
 """
 from __future__ import annotations
@@ -222,7 +223,14 @@ class Probe:
         rates = deltas(before, after, t1 - t0, field)
         self.say(f"  interval {t1 - t0:.1f}s, sessions {len(before)} -> {len(after)}, "
                  f"matched {len(rates)}, moving {sum(v > 0 for v in rates.values())}")
-        self.say(f"  sum of matched rates: {sum(rates.values()) / 1e6:.1f} Mbit/s")
+        total = sum(rates.values())
+        self.say(f"  sum of matched rates: {total / 1e6:.1f} Mbit/s")
+        root, _, _ = self.op("session_info_after",
+                             "<show><session><info></info></session></show>")
+        kbps = number(root.findtext("result/kbps"))
+        if kbps:
+            self.say(f"  firewall throughput: {kbps / 1000:.1f} Mbit/s, "
+                     f"covered by these sessions: {total / (kbps * 1000):.0%}")
 
     def flow(self, source, interval, samples):
         """Follows the largest session of one source: how often do its counters move?"""

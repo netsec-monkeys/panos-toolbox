@@ -19,7 +19,7 @@ class FakeApi:
         if node.find("system") is not None:
             body = "<system><model>PA-TEST</model><sw-version>0.0</sw-version></system>"
         elif node.find("session/info") is not None:
-            body = "<num-active>1</num-active>"
+            body = "<num-active>1</num-active><kbps>1000</kbps>"
         elif node.find("session/id") is not None:
             body = "<c2s-octets>10</c2s-octets>"
         elif node.findtext("session/all/filter/count") == "yes":
@@ -56,6 +56,7 @@ def test_summary_has_no_addresses(tmp_path):
     text = "\n".join(p.lines)
     assert "FAILED" not in text
     assert "byte field: total-byte-count" in text
+    assert "covered by these sessions" in text
     assert "192.0.2" not in text and "198.51.100" not in text
 
 
